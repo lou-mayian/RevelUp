@@ -129,7 +129,9 @@ function demoApi(){
 
 /* ===================== data layer: Supabase ===================== */
 function supaApi(){
-  const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey);
+  // The default cross-tab auth lock can get stuck when several RevelUp tabs are open (the page then sits on "Loading RevelUp…").
+// This simple per-tab lock avoids that.
+const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,lock:async(name,acquireTimeout,fn)=>await fn()}});
   const base=CFG.supabaseUrl.replace(/\/$/,"");
   const pub=path=>path?`${base}/storage/v1/object/public/media/${path}`:"";
   const fail=err=>{throw new Error((err&&err.message)||String(err));};

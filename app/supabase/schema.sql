@@ -149,7 +149,8 @@ create policy "profiles update own" on public.profiles for update to authenticat
 create or replace function public.protect_role()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if new.role is distinct from old.role and public.my_role() <> 'admin' then
+  -- auth.uid() is null in the SQL Editor (the project owner), so the owner can always change roles there
+  if new.role is distinct from old.role and auth.uid() is not null and public.my_role() <> 'admin' then
     new.role := old.role;
   end if;
   return new;
@@ -278,3 +279,16 @@ end $$;
 -- 2. Come back here and run (with your email):
 --    update public.profiles set role = 'admin' where id = (select id from auth.users where email = 'you@example.com');
 -- 3. In the app, Menu → Admin → Roles, make Zara an organiser by her email once she has signed in.
+
+-- ------------------------------------------------------------
+-- API access (Data API grants)
+-- New Supabase projects may not expose new tables to the API
+-- automatically. These grants let the app reach the tables;
+-- Row Level Security (above) still decides what each person can
+-- see or change.
+-- ------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select on all tables in schema public to anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
+grant execute on all functions in schema public to anon, authenticated;

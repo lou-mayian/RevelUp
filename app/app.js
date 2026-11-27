@@ -148,7 +148,13 @@ function supaApi(){
     async init(){
       const probe=await sb.from("communities").select("id").limit(1);if(probe.error&&/communities|PGRST205|42P01|schema cache/i.test((probe.error.code||"")+" "+(probe.error.message||"")))HAS_COMMS=false;
       const {data}=await sb.auth.getSession();await setSession(data.session);
-      sb.auth.onAuthStateChange((evt,session)=>{if(evt==="SIGNED_IN"||evt==="SIGNED_OUT"||evt==="USER_UPDATED"){setSession(session).then(()=>{if(/access_token=|type=magiclink|type=signup|error=/.test(location.hash)){location.hash="#events";}else render();});}});
+      sb.auth.onAuthStateChange((evt,session)=>{
+        if(evt!=="SIGNED_IN"&&evt!=="SIGNED_OUT"&&evt!=="USER_UPDATED")return;
+        const uid=session&&session.user?session.user.id:null;
+        if(evt==="SIGNED_IN"&&S.user&&S.user.id===uid)return; // already signed in as this person
+        // run outside Supabase's auth callback: calling Supabase inside it can freeze the page
+        setTimeout(()=>{setSession(session).then(()=>{if(/access_token=|type=magiclink|type=signup|error=/.test(location.hash))location.hash="#events";else render();});},0);
+      });
     },
     async signIn(email){const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});if(error)fail(error);return "sent";},
     async verifyCode(email,token){const {error}=await sb.auth.verifyOtp({email,token:token.trim(),type:"email"});if(error)fail(error);},
@@ -375,7 +381,8 @@ async function vAdmin(){
 function vSignin(){
   if(signedIn())return `<div class="empty">You're signed in as ${esc(S.user.email||"")}. <a href="#events">Go to events</a></div>`;
   if(S.signin.sent)return `<section class="panel" style="max-width:480px;margin:0 auto"><h2>Check your email</h2><p class="muted">We sent a sign-in email to <strong>${esc(S.signin.email)}</strong>. Tap the link in it, or type the 6-digit code here.</p><form id="codeForm" novalidate><label class="f">Code<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label><p class="err" id="codeErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Sign in</button><button class="btn ghost" type="button" data-act="signin-reset">Use a different email</button></div></form><p class="muted small">No email after a minute? Check spam, then try again.</p></section>`;
-  return `<section class="panel" style="max-width:480px;margin:0 auto"><h2>Sign in</h2><p class="muted">Type your email and we'll send you a link and a code. No password to remember.</p><form id="signinForm" novalidate><label class="f">Email<input name="email" type="email" required autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.signin.email)}"></label><p class="err" id="signinErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Send me a link</button></div></form><p class="muted small">By signing in you agree to the <a href="#privacy">privacy note</a>.${DEMO?" Demo mode: any email signs you in instantly as the admin.":""}</p></section>`;
+  const ae=AUTH_ERR;AUTH_ERR="";
+  return `${ae?`<div class="notice warn" style="max-width:480px;margin:0 auto 12px">${esc(ae)}</div>`:""}<section class="panel" style="max-width:480px;margin:0 auto"><h2>Sign in</h2><p class="muted">Type your email and we'll send you a link and a code. No password to remember.</p><form id="signinForm" novalidate><label class="f">Email<input name="email" type="email" required autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.signin.email)}"></label><p class="err" id="signinErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Send me a link</button></div></form><p class="muted small">By signing in you agree to the <a href="#privacy">privacy note</a>.${DEMO?" Demo mode: any email signs you in instantly as the admin.":""}</p></section>`;
 }
 function vPrivacy(){
   return `<p class="back"><a href="#menu">Menu</a></p><div class="head"><h2>Privacy</h2></div><section class="panel"><h3>What RevelUp keeps</h3><ul style="margin:0;padding-left:18px;color:var(--muted);line-height:1.7"><li>Your email, to sign you in and send reminders you've turned on.</li><li>The name, suburb and bio you choose to add.</li><li>Which events you said you're going to, your posts, and photos or clips you upload.</li><li>Your travel time and checklist for each event, visible only to you.</li></ul></section><section class="panel"><h3>Who sees what</h3><ul style="margin:0;padding-left:18px;color:var(--muted);line-height:1.7"><li>People who can see an event see your name if you're going and on your posts. Members-only events and their discussion are visible only to that community.</li><li>Members of a community you join can see you in its member list.</li><li>Event hosts see the RSVP list for their events.</li><li>Photos show publicly only after an admin approves them.</li><li>Your email is never shown to other residents.</li></ul></section><section class="panel"><h3>Your choices</h3><p class="muted">Turn reminders off in Menu. To delete your account and everything with it, email ${CFG.adminEmail?`<a href="mailto:${esc(CFG.adminEmail)}">${esc(CFG.adminEmail)}</a>`:"the admin"}. Data is stored with Supabase in Australia. Nothing is sold or shared with advertisers.</p></section>`;
@@ -424,6 +431,7 @@ async function joinWith(code){
 
 /* ===================== router ===================== */
 const NAV=[["events","Events","events"],["watch","Watch","watch"],["plan","My plan","plan"],["menu","Menu","menu"]];
+function withTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);}
 function route(){const h=(location.hash||"").replace(/^#/,"");return h||"events";}
 function activeTab(r){if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin","communities"].includes(r)||/^(community|join)-/.test(r))return "menu";return r;}
 function renderNav(r){
@@ -439,7 +447,7 @@ function renderNav(r){
 let seq=0;
 async function render(){
   const my=++seq,r=route();
-  if(signedIn()&&api.hasComms){try{S.comms=await api.myCommunities();}catch(e){S.comms=[];}}else S.comms=[];
+  if(signedIn()&&api.hasComms){try{S.comms=await withTimeout(api.myCommunities(),8000);}catch(e){S.comms=S.comms||[];}}else S.comms=[];
   if(my!==seq)return;
   const pend=PENDING.get();
   if(signedIn()&&pend&&api.hasComms&&!r.startsWith("join-")){try{const j=await joinWith(pend);toast(`Welcome to ${j.name}! Their events are now in your list.`);}catch(e){PENDING.set("");toast(e.message);}}
@@ -520,4 +528,9 @@ window.addEventListener("hashchange",()=>{closeDlg();render();window.scrollTo(0,
 
 /* ===================== boot ===================== */
 applyTheme();
-api.init().then(render).catch(err=>{document.getElementById("app").innerHTML=`<div class="empty">RevelUp couldn't start: ${esc(err.message||err)}</div>`;});
+let AUTH_ERR="";
+(function(){const h=location.hash||"";if(/error_code=|error_description=|[#&]error=/.test(h)){
+  AUTH_ERR=/otp_expired|expired|invalid/i.test(decodeURIComponent(h))?"That sign-in link has already been used or has expired. Each link works once. Type your email below and we'll send a fresh one.":"Sign-in didn't work. Please try again.";
+  try{history.replaceState(null,"",location.pathname+location.search+"#signin");}catch(e){location.hash="#signin";}}})();
+const bootSlow=setTimeout(()=>{const a=document.getElementById("app");if(a&&/Loading RevelUp/.test(a.textContent))a.innerHTML=`<div class="empty">RevelUp is taking longer than usual to load. <br><br><button class="btn primary" onclick="location.reload()">Reload</button></div>`;},12000);
+withTimeout(api.init(),15000).then(()=>{clearTimeout(bootSlow);if(/access_token=/.test(location.hash)){try{history.replaceState(null,"",location.pathname+location.search+"#events");}catch(e){}}render();}).catch(err=>{clearTimeout(bootSlow);document.getElementById("app").innerHTML=`<div class="empty">RevelUp couldn't start${err&&err.message==="timeout"?": the connection is slow.":": "+esc(err.message||err)}<br><br><button class="btn primary" onclick="location.reload()">Try again</button></div>`;});

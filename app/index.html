@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Revel</title>
+<meta name="description" content="Revel: every event, from the invite to the night itself. RSVP, see who's going, plan your trip, share the photos.">
+<meta name="theme-color" content="#e8286b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Revel">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap bar">
+    <a class="logo" href="#events" aria-label="Revel home">Revel</a>
+    <span class="orgname" id="orgname"></span>
+    <nav class="desk" id="desknav" aria-label="Main"></nav>
+    <div class="actions" id="topactions"></div>
+  </div>
+</header>
+<div class="wrap" id="banner"></div>
+<main class="wrap" id="app"><div class="empty">Loading Revel…</div></main>
+<nav class="bottombar" id="bottombar" aria-label="Main"></nav>
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.76.0/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

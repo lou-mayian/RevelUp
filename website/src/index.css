@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { @apply bg-paper text-ink font-sans antialiased; }
+  ::selection { @apply bg-red text-white; }
+  :focus-visible { outline: 2px solid #D62828; outline-offset: 3px; }
+}
+
+@layer components {
+  .container-x { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-6 h-12 text-[15px] font-semibold transition duration-300 ease-out; }
+  .btn-red { @apply btn bg-red text-white hover:bg-ink hover:-translate-y-0.5; }
+  .btn-ink { @apply btn bg-ink text-white hover:bg-red hover:-translate-y-0.5; }
+  .btn-ghost { @apply btn border border-ink/20 text-ink hover:border-ink hover:-translate-y-0.5; }
+  .btn-ghost-light { @apply btn border border-white/30 text-white hover:border-white hover:-translate-y-0.5; }
+  .eyebrow { @apply text-xs font-semibold uppercase tracking-[0.18em]; }
+}
+
+/* Scroll reveal */
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
+.reveal.is-in { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .animate-marquee, .animate-floaty, .animate-pulseDot { animation: none !important; }
+}

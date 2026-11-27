@@ -1,0 +1,430 @@
+"use strict";
+/* Revel pilot app.
+   One page, no build step. Talks to Supabase when config.js has the keys; otherwise runs in demo mode on one phone. */
+
+const CFG=Object.assign({supabaseUrl:"",supabaseAnonKey:"",orgName:"",city:"Sydney",adminEmail:""},window.REVEL_CONFIG||{});
+const DEMO=!(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase);
+
+/* ===================== reference data ===================== */
+const CATS=[["party","Parties & celebrations",330,25],["wedding","Weddings",350,45],["cultural","Cultural & religious",25,55],["community","Community & charity",165,200],["music","Music & nightlife",270,320],["sport","Sport & fitness",110,160],["business","Business & networking",215,250],["food","Food & markets",5,40],["arts","Arts & exhibitions",290,350],["learning","Learning & workshops",195,235],["family","Family & kids",45,95],["online","Online events",185,265],["other","Other (tell us)",230,250]].map(c=>({id:c[0],name:c[1],h:c[2],h2:c[3]}));
+const SUBURBS=["Auburn","Bankstown","Blacktown","Bondi","Burwood","Campbelltown","Castle Hill","Chatswood","Coogee","Fairfield","Glebe","Haymarket","Homebush","Liverpool","Manly","Marrickville","Merrylands","Newtown","Parramatta","Penrith","Pyrmont","Redfern","Surry Hills","Sydney CBD","Ultimo","Online"];
+const MODES={drive:"Driving",train:"Train, bus or light rail",ride:"Rideshare or taxi",walk:"Walking or cycling"};
+const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],MONS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const ICONS={events:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',watch:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',plan:'<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',plus:'<path d="M12 5v14M5 12h14"/>',pin:'<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',cog:'<circle cx="12" cy="12" r="3"/><path d="M4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4"/>',shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',briefcase:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>',check:'<path d="M5 12l4 4 10-10"/>',map:'<path d="M5 16l1.5-5h11L19 16M4 16h16v3H4z"/><circle cx="8" cy="16" r="1"/><circle cx="16" cy="16" r="1"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'};
+const icon=(n,cls)=>`<svg class="${cls||"ic"}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]||""}</svg>`;
+
+/* ===================== helpers ===================== */
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=p=>(p||"id")+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36);
+const cat=id=>CATS.find(c=>c.id===id)||CATS[CATS.length-1];
+const catName=e=>e.cat==="other"&&e.custom?e.custom:cat(e.cat).name;
+const hues=(h,h2)=>`--h:${h};--h2:${h2==null?(h+45)%360:h2}`;
+const evHues=e=>e.cat==="other"?"--h:230;--h2:260;--sat:22%":hues(cat(e.cat).h,cat(e.cat).h2);
+function initials(n){const w=String(n||"?").trim().split(/\s+/);return ((w[0]||"?")[0]+(w[1]?w[1][0]:"")).toUpperCase();}
+const money=n=>"$"+Number(n||0).toLocaleString("en-AU");
+const num=n=>Number(n||0).toLocaleString("en-AU");
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const todayStr=()=>ymd(new Date());
+const parseDate=d=>{const p=String(d).split("-").map(Number);return new Date(p[0],p[1]-1,p[2]);};
+function fmtDate(d){if(!d)return "Date to be set";const x=parseDate(d);const y=x.getFullYear()!==new Date().getFullYear()?" "+x.getFullYear():"";return `${DAYS[x.getDay()]} ${x.getDate()} ${MONS[x.getMonth()]}${y}`;}
+function fmtTime(t){if(!t)return "";const p=t.split(":").map(Number);const ap=p[0]>=12?"pm":"am";const hh=p[0]%12||12;return p[1]?`${hh}:${pad(p[1])} ${ap}`:`${hh} ${ap}`;}
+const mins=t=>{const p=String(t||"0:0").split(":").map(Number);return p[0]*60+(p[1]||0);};
+const fromMins=n=>{n=((n%1440)+1440)%1440;return `${pad(Math.floor(n/60))}:${pad(n%60)}`;};
+function durationText(s,e){if(!s||!e)return "";let d=mins(e)-mins(s);if(d<=0)d+=1440;const h=Math.floor(d/60),m=d%60;return ((h?h+" h":"")+(m?" "+m+" min":"")).trim()||"0 min";}
+function daysUntil(d){const t=new Date();t.setHours(0,0,0,0);return Math.round((parseDate(d)-t)/864e5);}
+function countdown(d){const n=daysUntil(d);if(n<0)return "Finished";if(n===0)return "Today";if(n===1)return "Tomorrow";return `In ${n} days`;}
+const byDate=(a,b)=>(a.date+a.start).localeCompare(b.date+b.start);
+function runSorted(e,rows){const s=mins(e.start);const k=r=>mins(r.t)<s?mins(r.t)+1440:mins(r.t);return rows.slice().sort((a,b)=>k(a)-k(b));}
+function mapsLink(e,from){if(e.cat==="online"||e.suburb==="Online"||(!e.address&&!e.venue))return "";const dest=encodeURIComponent(`${e.venue}, ${e.address?e.address+", ":""}${e.suburb} NSW`);return `https://www.google.com/maps/dir/?api=1&destination=${dest}${from?"&origin="+encodeURIComponent(from+" NSW, Australia"):""}`;}
+const leaveBy=(e,plan)=>plan&&plan.minutes?fromMins(mins(e.start)-Number(plan.minutes)-15):"";
+const defaultPlan=()=>({travel_from:"",mode:"drive",minutes:0,tasks:[]});
+function opts(list,sel,first){let h=first!=null?`<option value="">${esc(first)}</option>`:"";list.forEach(x=>{h+=`<option${x===sel?" selected":""}>${esc(x)}</option>`;});return h;}
+function optsKV(pairs,sel,first){let h=first!=null?`<option value="">${esc(first)}</option>`:"";pairs.forEach(p=>{h+=`<option value="${esc(p[0])}"${p[0]===sel?" selected":""}>${esc(p[1])}</option>`;});return h;}
+const avatar=(o,cls)=>`<span class="avatar ${cls||""}" style="${hues(o&&o.hue||200)}" aria-hidden="true">${esc(initials(o&&o.name||"?"))}</span>`;
+let toastT;function toast(m){const t=document.getElementById("toast");t.textContent=m;t.className="show";clearTimeout(toastT);toastT=setTimeout(()=>{t.className="";},4500);}
+const PREFS=(()=>{try{return JSON.parse(localStorage.getItem("revel-prefs")||"{}")||{};}catch(e){return {};}})();
+function savePrefs(){try{localStorage.setItem("revel-prefs",JSON.stringify(PREFS));}catch(e){}}
+function applyTheme(){const r=document.documentElement;const t=PREFS.theme;if(t==="light"||t==="dark")r.setAttribute("data-theme",t);else r.removeAttribute("data-theme");}
+function copyText(t,okMsg){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>toast(okMsg),()=>toast("Copy blocked. Copy the address bar instead."));return;}}catch(e){}toast("Copy blocked here. Copy the address bar instead.");}
+
+/* ===================== state ===================== */
+const S={user:null,profile:null,events:[],detail:null,plan:null,plans:{},media:[],queue:null,sub:null,signin:{sent:false,email:""},busy:false};
+const signedIn=()=>!!S.user;
+const role=()=>S.profile&&S.profile.role||"member";
+const isAdmin=()=>signedIn()&&role()==="admin";
+const isOrganiser=()=>signedIn()&&(role()==="organiser"||role()==="admin");
+const isHost=e=>signedIn()&&e.host_id===S.user.id;
+const canManage=e=>isHost(e)||isAdmin();
+const myName=()=>S.profile&&S.profile.name||"";
+
+/* ===================== data layer: demo ===================== */
+function demoApi(){
+  const people={u1:{name:"Amina Khalif",hue:20,suburb:"Ultimo"},u2:{name:"Deng Mabior",hue:200,suburb:"Ultimo"},u3:{name:"Priya Sharma",hue:280,suburb:"Pyrmont"},u4:{name:"Marcus Lee",hue:150,suburb:"Ultimo"},u5:{name:"Thandiwe Ncube",hue:330,suburb:"Glebe"}};
+  const E=o=>Object.assign({custom:"",vis:"public",address:"",description:"",price:0,link:"",capacity:0,status:"live",host_id:"host-zara",host_name:"Zara (Scape events)"},o);
+  const events=[
+    E({id:"d1",title:"Scape Rooftop Social: December Edition",cat:"party",date:"2026-12-04",start:"18:30",end:"22:00",venue:"Scape Rooftop, Level 12",suburb:"Ultimo",description:"Welcome drinks, a DJ, and the best view of the city. First drink on us; bring your resident card.",capacity:30}),
+    E({id:"d2",title:"Trivia Night in the Lounge",cat:"community",date:"2026-12-11",start:"19:00",end:"21:30",venue:"Resident Lounge, Ground Floor",suburb:"Ultimo",description:"Teams of four. Prizes for first place and best team name. Pizza at half time.",capacity:30}),
+    E({id:"d3",title:"Beach Day: Coogee",cat:"sport",date:"2026-12-19",start:"10:00",end:"16:00",venue:"Coogee Beach, north end",address:"Arden St",suburb:"Coogee",description:"We'll travel together from the lobby at 9:15. Bring sunscreen, water and a towel. Swim between the flags.",price:0,capacity:25}),
+    E({id:"d4",title:"Residents' Christmas Dinner",cat:"food",date:"2026-12-23",start:"18:00",end:"22:00",venue:"Resident Lounge, Ground Floor",suburb:"Ultimo",description:"A shared dinner for everyone still in Sydney over Christmas. Tell us about allergies when you RSVP.",capacity:30}),
+    E({id:"d0",title:"November Games Night",cat:"community",date:"2026-11-13",start:"19:00",end:"22:00",venue:"Resident Lounge, Ground Floor",suburb:"Ultimo",description:"Board games, card games and a Mario Kart bracket.",capacity:30})
+  ];
+  let rsvps=[{event_id:"d1",user_id:"u1",status:"going"},{event_id:"d1",user_id:"u2",status:"going"},{event_id:"d1",user_id:"u3",status:"interested"},{event_id:"d2",user_id:"u4",status:"going"},{event_id:"d2",user_id:"u5",status:"going"},{event_id:"d3",user_id:"u1",status:"interested"},{event_id:"d0",user_id:"u1",status:"going"},{event_id:"d0",user_id:"u4",status:"going"}];
+  let posts=[{id:"p1",event_id:"d1",user_id:"u1",text:"Is there a dress code?",created_at:"2026-11-15T09:00:00Z"},{id:"p2",event_id:"d1",user_id:"host-zara",text:"No dress code. Just bring your resident card for the lift.",created_at:"2026-11-15T10:30:00Z"},{id:"p3",event_id:"d2",user_id:"u4",text:"Team 'Lift Out of Order' is recruiting one more.",created_at:"2026-11-16T12:00:00Z"}];
+  let runsheet=[{id:"r1",event_id:"d1",t:"18:30",what:"Doors open, welcome drink",who:"Zara"},{id:"r2",event_id:"d1",t:"19:30",what:"DJ set starts",who:""},{id:"r3",event_id:"d1",t:"21:45",what:"Last song",who:""},{id:"r4",event_id:"d3",t:"09:15",what:"Meet in the lobby",who:"Zara"},{id:"r5",event_id:"d3",t:"10:00",what:"Arrive at the beach",who:""}];
+  let media=[{id:"m1",event_id:"d0",user_id:"u1",path:"",url:"",kind:"image",caption:"Mario Kart final",status:"live",created_at:"2026-11-14T08:00:00Z"},{id:"m2",event_id:"d0",user_id:"u4",path:"",url:"",kind:"video",caption:"Winning team celebration",status:"live",created_at:"2026-11-14T09:00:00Z"}];
+  let reports=[],plans={};
+  const name=id=>id===(S.user&&S.user.id)?(myName()||"You"):id==="host-zara"?"Zara":(people[id]||{}).name||"Someone";
+  const hue=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.hue||200):id==="host-zara"?300:(people[id]||{}).hue||200;
+  const sub=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.suburb||""):(people[id]||{}).suburb||"";
+  const norm=e=>{const rs=rsvps.filter(r=>r.event_id===e.id);const map=r=>({user_id:r.user_id,name:name(r.user_id),hue:hue(r.user_id),suburb:sub(r.user_id)});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;return Object.assign({},e,{going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null});};
+  const ev=id=>events.find(e=>e.id===id);
+  const evTitle=id=>(ev(id)||{}).title||"";
+  const normMedia=m=>Object.assign({},m,{name:name(m.user_id),event_title:evTitle(m.event_id),event_date:(ev(m.event_id)||{}).date||""});
+  return {
+    demo:true,
+    async init(){},
+    async signIn(email){S.user={id:"demo-user",email};S.profile={id:"demo-user",name:"",suburb:"",bio:"",interests:[],role:"admin",hue:200,notify_reminders:true};return "demo";},
+    async verifyCode(){},
+    async signOut(){S.user=null;S.profile=null;},
+    async saveProfile(p){Object.assign(S.profile,p);},
+    async listEvents(o){o=o||{};const t=todayStr();return events.filter(e=>o.past?e.date<t:e.date>=t).map(norm).sort((a,b)=>o.past?-byDate(a,b):byDate(a,b));},
+    async getEvent(id){const e=ev(id);if(!e)return null;return {ev:norm(e),posts:posts.filter(p=>p.event_id===id).map(p=>Object.assign({},p,{name:name(p.user_id),hue:hue(p.user_id)})).reverse(),runsheet:runsheet.filter(r=>r.event_id===id),media:media.filter(m=>m.event_id===id&&m.status!=="removed").map(normMedia)};},
+    async getPlan(id){return plans[id]||defaultPlan();},
+    async savePlan(id,p){plans[id]=p;},
+    async myPlans(){return plans;},
+    async setRsvp(id,status){rsvps=rsvps.filter(r=>!(r.event_id===id&&r.user_id===S.user.id));if(status)rsvps.push({event_id:id,user_id:S.user.id,status});},
+    async addPost(id,text){posts.push({id:uid("p"),event_id:id,user_id:S.user.id,text,created_at:new Date().toISOString()});},
+    async deletePost(id){posts=posts.filter(p=>p.id!==id);},
+    async createEvent(p){const e=E(Object.assign({id:uid("d"),host_id:S.user.id,host_name:myName()||"You"},p));events.push(e);return e.id;},
+    async updateEvent(id,p){Object.assign(ev(id),p);},
+    async setEventStatus(id,status){ev(id).status=status;},
+    async addRun(id,r){runsheet.push(Object.assign({id:uid("r"),event_id:id},r));},
+    async deleteRun(id){runsheet=runsheet.filter(r=>r.id!==id);},
+    async uploadMedia(id,file,caption){media.push({id:uid("m"),event_id:id,user_id:S.user.id,path:"",url:URL.createObjectURL(file),kind:file.type.indexOf("video/")===0?"video":"image",caption,status:"pending",created_at:new Date().toISOString()});},
+    async setMediaStatus(id,status){const m=media.find(x=>x.id===id);if(m)m.status=status;},
+    async listMedia(){return media.filter(m=>m.status==="live").map(normMedia).reverse();},
+    async adminQueue(){return {media:media.filter(m=>m.status==="pending").map(normMedia),events:events.filter(e=>e.status==="pending").map(norm),reports:reports.filter(r=>r.status==="open")};},
+    async report(kind,target_id,reason,note){reports.push({id:uid("rep"),kind,target_id,reason,note,status:"open",created_at:new Date().toISOString()});},
+    async closeReport(id){const r=reports.find(x=>x.id===id);if(r)r.status="closed";},
+    async setRole(email,r){return `Demo: ${email} would become ${r}.`;},
+    subscribe(){},unsubscribe(){}
+  };
+}
+
+/* ===================== data layer: Supabase ===================== */
+function supaApi(){
+  const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey);
+  const base=CFG.supabaseUrl.replace(/\/$/,"");
+  const pub=path=>path?`${base}/storage/v1/object/public/media/${path}`:"";
+  const fail=err=>{throw new Error((err&&err.message)||String(err));};
+  const EV_SELECT="*, host:profiles!events_host_id_fkey(name), rsvps(user_id,status,profiles(name,hue,suburb))";
+  function normEvent(e){const rs=e.rsvps||[];const map=r=>({user_id:r.user_id,name:(r.profiles&&r.profiles.name)||"",hue:(r.profiles&&r.profiles.hue)||200,suburb:(r.profiles&&r.profiles.suburb)||""});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;
+    return {id:e.id,host_id:e.host_id,host_name:(e.host&&e.host.name)||"",title:e.title,cat:e.cat,custom:e.custom||"",vis:e.vis,date:e.date,start:(e.start_time||"").slice(0,5),end:(e.end_time||"").slice(0,5),venue:e.venue,address:e.address||"",suburb:e.suburb||"",description:e.description||"",price:Number(e.price)||0,link:e.link||"",capacity:e.capacity||0,status:e.status,going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null};}
+  const normPost=p=>({id:p.id,event_id:p.event_id,user_id:p.user_id,name:(p.profiles&&p.profiles.name)||"",hue:(p.profiles&&p.profiles.hue)||200,text:p.text,created_at:p.created_at});
+  const normMedia=m=>({id:m.id,event_id:m.event_id,user_id:m.user_id,name:(m.profiles&&m.profiles.name)||"",path:m.path,url:pub(m.path),kind:m.kind,caption:m.caption||"",status:m.status,created_at:m.created_at,event_title:(m.events&&m.events.title)||"",event_date:(m.events&&m.events.date)||""});
+  const toRow=p=>({title:p.title,cat:p.cat,custom:p.custom||"",vis:p.vis,date:p.date,start_time:p.start,end_time:p.end||null,venue:p.venue,address:p.address||"",suburb:p.suburb||"",description:p.description||"",price:Number(p.price)||0,link:p.link||"",capacity:Number(p.capacity)||0,status:p.status||"live"});
+  async function setSession(session){S.user=session?session.user:null;if(S.user){const {data}=await sb.from("profiles").select("*").eq("id",S.user.id).maybeSingle();S.profile=data||{id:S.user.id,name:"",suburb:"",bio:"",interests:[],role:"member",hue:200,notify_reminders:true};}else S.profile=null;}
+  return {
+    demo:false,
+    async init(){
+      const {data}=await sb.auth.getSession();await setSession(data.session);
+      sb.auth.onAuthStateChange((evt,session)=>{if(evt==="SIGNED_IN"||evt==="SIGNED_OUT"||evt==="USER_UPDATED"){setSession(session).then(()=>{if(/access_token=|type=magiclink|type=signup|error=/.test(location.hash)){location.hash="#events";}else render();});}});
+    },
+    async signIn(email){const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});if(error)fail(error);return "sent";},
+    async verifyCode(email,token){const {error}=await sb.auth.verifyOtp({email,token:token.trim(),type:"email"});if(error)fail(error);},
+    async signOut(){await sb.auth.signOut();S.user=null;S.profile=null;},
+    async saveProfile(p){const {error}=await sb.from("profiles").update(p).eq("id",S.user.id);if(error)fail(error);S.profile=Object.assign({},S.profile,p);},
+    async listEvents(o){o=o||{};const t=todayStr();let q=sb.from("events").select(EV_SELECT);q=o.past?q.lt("date",t).order("date",{ascending:false}):q.gte("date",t).order("date",{ascending:true});q=q.order("start_time",{ascending:true});const {data,error}=await q;if(error)fail(error);return (data||[]).map(normEvent).filter(e=>e.status!=="removed");},
+    async getEvent(id){
+      const [a,b,c,d]=await Promise.all([sb.from("events").select(EV_SELECT).eq("id",id).maybeSingle(),sb.from("posts").select("*, profiles(name,hue)").eq("event_id",id).order("created_at",{ascending:false}),sb.from("runsheet").select("*").eq("event_id",id),sb.from("media").select("*, profiles(name), events(title,date)").eq("event_id",id).order("created_at",{ascending:false})]);
+      if(a.error)fail(a.error);if(!a.data)return null;
+      return {ev:normEvent(a.data),posts:(b.data||[]).map(normPost),runsheet:(c.data||[]).map(r=>({id:r.id,t:String(r.t).slice(0,5),what:r.what,who:r.who||""})),media:(d.data||[]).map(normMedia)};
+    },
+    async getPlan(id){if(!S.user)return defaultPlan();const {data,error}=await sb.from("plans").select("*").eq("event_id",id).eq("user_id",S.user.id).maybeSingle();if(error)fail(error);return data?{travel_from:data.travel_from||"",mode:data.mode||"drive",minutes:data.minutes||0,tasks:data.tasks||[]}:defaultPlan();},
+    async savePlan(id,p){const {error}=await sb.from("plans").upsert({event_id:id,user_id:S.user.id,travel_from:p.travel_from||"",mode:p.mode||"drive",minutes:Number(p.minutes)||0,tasks:p.tasks||[],updated_at:new Date().toISOString()},{onConflict:"event_id,user_id"});if(error)fail(error);},
+    async myPlans(){if(!S.user)return {};const {data}=await sb.from("plans").select("*").eq("user_id",S.user.id);const m={};(data||[]).forEach(p=>{m[p.event_id]={travel_from:p.travel_from||"",mode:p.mode||"drive",minutes:p.minutes||0,tasks:p.tasks||[]};});return m;},
+    async setRsvp(id,status){if(!status){const {error}=await sb.from("rsvps").delete().match({event_id:id,user_id:S.user.id});if(error)fail(error);}else{const {error}=await sb.from("rsvps").upsert({event_id:id,user_id:S.user.id,status},{onConflict:"event_id,user_id"});if(error)fail(error);}},
+    async addPost(id,text){const {error}=await sb.from("posts").insert({event_id:id,user_id:S.user.id,text});if(error)fail(error);},
+    async deletePost(id){const {error}=await sb.from("posts").delete().eq("id",id);if(error)fail(error);},
+    async createEvent(p){const {data,error}=await sb.from("events").insert(Object.assign({host_id:S.user.id},toRow(p))).select("id").single();if(error)fail(error);return data.id;},
+    async updateEvent(id,p){const row=toRow(p);delete row.status;const {error}=await sb.from("events").update(row).eq("id",id);if(error)fail(error);},
+    async setEventStatus(id,status){const {error}=await sb.from("events").update({status}).eq("id",id);if(error)fail(error);},
+    async addRun(id,r){const {error}=await sb.from("runsheet").insert({event_id:id,t:r.t,what:r.what,who:r.who||""});if(error)fail(error);},
+    async deleteRun(id){const {error}=await sb.from("runsheet").delete().eq("id",id);if(error)fail(error);},
+    async uploadMedia(id,file,caption){const kind=file.type.indexOf("video/")===0?"video":"image";const safe=(file.name||"file").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-60);const path=`${S.user.id}/${id}/${Date.now()}-${safe}`;const up=await sb.storage.from("media").upload(path,file,{contentType:file.type||undefined,upsert:false});if(up.error)fail(up.error);const {error}=await sb.from("media").insert({event_id:id,user_id:S.user.id,path,kind,caption:caption||"",status:"pending"});if(error)fail(error);},
+    async setMediaStatus(id,status){const {error}=await sb.from("media").update({status}).eq("id",id);if(error)fail(error);},
+    async listMedia(){const {data,error}=await sb.from("media").select("*, profiles(name), events(title,date)").eq("status","live").order("created_at",{ascending:false}).limit(60);if(error)fail(error);return (data||[]).map(normMedia);},
+    async adminQueue(){const [m,e,r]=await Promise.all([sb.from("media").select("*, profiles(name), events(title,date)").eq("status","pending").order("created_at"),sb.from("events").select(EV_SELECT).eq("status","pending").order("created_at"),sb.from("reports").select("*").eq("status","open").order("created_at")]);return {media:(m.data||[]).map(normMedia),events:(e.data||[]).map(normEvent),reports:r.data||[]};},
+    async report(kind,target_id,reason,note){const {error}=await sb.from("reports").insert({kind,target_id,user_id:S.user?S.user.id:null,reason,note:note||""});if(error)fail(error);},
+    async closeReport(id){const {error}=await sb.from("reports").update({status:"closed"}).eq("id",id);if(error)fail(error);},
+    async setRole(email,r){const {data,error}=await sb.rpc("set_role_by_email",{p_email:email,p_role:r});if(error)fail(error);return data;},
+    subscribe(id,cb){this.unsubscribe();try{S.sub=sb.channel("ev-"+id).on("postgres_changes",{event:"*",schema:"public",table:"rsvps",filter:"event_id=eq."+id},cb).on("postgres_changes",{event:"*",schema:"public",table:"posts",filter:"event_id=eq."+id},cb).subscribe();}catch(e){}},
+    unsubscribe(){if(S.sub){try{sb.removeChannel(S.sub);}catch(e){}S.sub=null;}}
+  };
+}
+const api=DEMO?demoApi():supaApi();
+
+/* ===================== pieces ===================== */
+function eventCard(e,plan){
+  const d=parseDate(e.date),lb=leaveBy(e,plan);
+  const rsvpBtns=signedIn()?`<button class="btn small ${e.my==="going"?"accent":"primary"}" aria-pressed="${e.my==="going"}" data-act="rsvp" data-id="${e.id}" data-status="going">${e.my==="going"?"Going":"I'm going"}</button><button class="btn small" aria-pressed="${e.my==="interested"}" data-act="rsvp" data-id="${e.id}" data-status="interested">Interested</button>`:`<a class="btn small primary" href="#signin">Sign in to RSVP</a>`;
+  return `<article class="card">
+    <a class="poster" href="#event-${e.id}" style="${evHues(e)}"><span class="tag">${esc(catName(e))}</span><span class="datebadge"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span>${e.status==="pending"?'<span class="tag right" style="top:58px">Awaiting approval</span>':""}<span class="ptitle">${esc(e.title)}</span></a>
+    <div class="body">
+      <div class="meta"><span>${fmtDate(e.date)}</span><span>${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""}</span></div>
+      <div class="meta"><span>${icon("pin")}${esc(e.venue)}${e.suburb?", "+esc(e.suburb):""}</span></div>
+      <div class="meta"><span class="pricepill">${e.price?money(e.price):"Free"}</span><span>${num(e.going.length)} going</span>${e.capacity?`<span>${num(e.capacity)} places</span>`:""}${lb?`<span class="badge ok">Leave by ${fmtTime(lb)}</span>`:""}</div>
+      <div class="row end">${rsvpBtns}${canManage(e)?`<a class="btn small" href="#manage-${e.id}">Manage</a>`:""}</div>
+    </div></article>`;
+}
+function miniEvent(e){const d=parseDate(e.date);return `<a class="mini" href="#event-${e.id}"><span class="mposter" style="${evHues(e)}"><span class="datebadge"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span></span><strong>${esc(e.title)}</strong><small>${fmtTime(e.start)} · ${esc(e.venue)}</small></a>`;}
+function mediaCard(m){
+  const inner=m.url&&m.kind==="image"?`<img src="${esc(m.url)}" alt="${esc(m.caption)}" loading="lazy">`:m.url&&m.kind==="video"?`<video src="${esc(m.url)}" preload="metadata" muted playsinline></video><span class="play"></span>`:`<span class="play"></span>`;
+  return `<article class="card"><button class="poster" style="${hues((m.name||"a").length*37%360)}" data-act="view-media" data-id="${m.id}" aria-label="Open">${inner}<span class="tag">${m.kind==="video"?"Clip":"Photo"}</span>${m.status==="pending"?'<span class="tag right">In review</span>':""}</button><div class="body"><strong>${esc(m.caption||m.event_title||"")}</strong><div class="meta"><span>${esc(m.name||"Someone")}</span>${m.event_title?`<a href="#event-${m.event_id}">${esc(m.event_title)}</a>`:""}</div></div></article>`;
+}
+function timeline(e,rows,editable){
+  if(!rows.length)return `<p class="muted small">Nothing on the run sheet yet.</p>`;
+  return `<div class="timeline">${runSorted(e,rows).map(r=>`<div class="tl"><span class="t">${fmtTime(r.t)}</span><span class="w">${esc(r.what)}${r.who?`<small>${esc(r.who)}</small>`:""}</span>${editable?`<button class="btn small ghost" data-act="run-del" data-id="${r.id}" aria-label="Remove">${icon("x")}</button>`:"<span></span>"}</div>`).join("")}</div>`;
+}
+function personRow(u,extra){return `<div class="row between"><span class="who">${avatar(u,"tiny")}<span><strong>${esc(u.name||"Someone")}</strong>${u.suburb?`<small>${esc(u.suburb)}</small>`:""}</span></span>${extra||""}</div>`;}
+function setupCard(){
+  return `<form class="card setup" id="profileForm" novalidate style="margin-bottom:22px"><div class="body"><h2>Welcome to Revel</h2><p class="muted">Add your name so people know who's going. You can change it any time in Menu.</p>
+    <div class="form"><label class="f">Your name<input name="name" required maxlength="50" autocomplete="name" value="${esc(myName())}"></label><label class="f">Home suburb (optional)<select name="suburb">${opts(SUBURBS.filter(s=>s!=="Online"),S.profile.suburb,"Choose a suburb")}</select></label></div>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div></div></form>`;
+}
+function travelPanel(e,plan,mine){
+  const lb=leaveBy(e,plan),arrive=fromMins(mins(e.start)-15),ml=mapsLink(e,plan.travel_from);
+  return `<form class="panel" id="travelForm" data-id="${e.id}" novalidate><h3>${icon("map")} Getting there</h3><div class="form">
+    <label class="f">Leaving from<select name="travel_from">${opts(SUBURBS.filter(s=>s!=="Online"),plan.travel_from,"Choose a suburb")}</select></label>
+    <label class="f">How<select name="mode">${optsKV(Object.keys(MODES).map(k=>[k,MODES[k]]),plan.mode||"drive")}</select></label>
+    <label class="f">Travel time in minutes<input name="minutes" type="number" min="0" max="600" inputmode="numeric" value="${plan.minutes||""}" placeholder="Check your maps app"></label></div>
+    <div class="tiles">${lb?`<div class="tile"><small>Leave home by</small><b>${fmtTime(lb)}</b></div><div class="tile"><small>Arrive by</small><b>${fmtTime(arrive)}</b></div>`:`<div class="tile"><small>Leave home by</small><b>–</b><span class="muted small">Add your travel time</span></div>`}<div class="tile"><small>Event runs</small><b>${durationText(e.start,e.end)||"–"}</b></div></div>
+    <p class="muted small">Includes a 15 minute buffer. ${S.profile&&S.profile.notify_reminders?"You'll get an email the day before with this time.":"Turn on reminders in Menu to get this by email the day before."}</p>
+    <div class="row"><button class="btn primary small" type="submit">Save</button>${ml?`<a class="btn small" href="${ml}" target="_blank" rel="noopener">Directions in Google Maps</a>`:""}</div></form>`;
+}
+function tasksPanel(e,plan){
+  const tasks=plan.tasks||[];
+  return `<section class="panel"><h3>My checklist</h3>${tasks.length?`<div>${tasks.map((t,i)=>`<label class="task ${t.done?"done":""}"><input type="checkbox" ${t.done?"checked":""} data-act="task-toggle" data-id="${e.id}" data-i="${i}"><span>${esc(t.t)}</span><button type="button" class="btn small ghost" data-act="task-del" data-id="${e.id}" data-i="${i}" aria-label="Remove">${icon("x")}</button></label>`).join("")}</div>`:`<p class="muted small">Tickets, a plate to share, a jacket for later.</p>`}
+    <form id="taskForm" data-id="${e.id}" class="row" novalidate><label class="f" style="flex:1;min-width:180px"><input name="t" maxlength="120" placeholder="Add something to bring or do" aria-label="New checklist item"></label><button class="btn small" type="submit">Add</button></form></section>`;
+}
+function eventForm(e,isNew){
+  e=e||{title:"",cat:"",custom:"",vis:"public",date:"",start:"",end:"",venue:"",address:"",suburb:"",description:"",price:0,link:"",capacity:0};
+  return `<div class="form">
+    <label class="f wide">Event name<input name="title" required maxlength="80" value="${esc(e.title)}" placeholder="e.g. Rooftop Social: December Edition"></label>
+    <label class="f">Type<select name="cat" required>${optsKV(CATS.map(c=>[c.id,c.name]),e.cat,isNew?"Choose a type":null)}</select></label>
+    <label class="f">If "Other", name it<input name="custom" maxlength="40" value="${esc(e.custom)}" placeholder="e.g. Car meet, chess night"></label>
+    <label class="f">Who can see it<select name="vis">${optsKV([["public","Open event, anyone with the link"],["private","Signed-in residents only"]],e.vis)}</select></label>
+    <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}" ${isNew?`min="${todayStr()}"`:""}></label>
+    <label class="f">Starts<input name="start" type="time" required value="${esc(e.start)}"></label>
+    <label class="f">Ends<input name="end" type="time" value="${esc(e.end)}"></label>
+    <label class="f">Venue<input name="venue" required maxlength="60" value="${esc(e.venue)}" placeholder="Hall, rooftop, park, or Online"></label>
+    <label class="f">Street address<input name="address" maxlength="80" value="${esc(e.address)}" placeholder="For directions"></label>
+    <label class="f">Suburb<select name="suburb">${opts(SUBURBS,e.suburb,"Choose")}</select></label>
+    <label class="f">Price per person (0 for free)<input name="price" type="number" min="0" step="1" inputmode="numeric" value="${e.price||0}"></label>
+    <label class="f">Places (0 for no limit)<input name="capacity" type="number" min="0" inputmode="numeric" value="${e.capacity||0}"></label>
+    <label class="f wide">Tickets or website link<input name="link" type="url" maxlength="200" value="${esc(e.link)}" placeholder="https://"></label>
+    <label class="f wide">Description<textarea name="description" maxlength="800" placeholder="What happens, who it's for, what to bring.">${esc(e.description)}</textarea></label></div>`;
+}
+function readEventForm(f){const d=n=>{const el=f.elements[n];return el?String(el.value||"").trim():"";};return {title:d("title"),cat:d("cat")||"other",custom:d("custom"),vis:d("vis")||"public",date:d("date"),start:d("start"),end:d("end"),venue:d("venue"),address:d("address"),suburb:d("suburb"),description:d("description"),price:Number(d("price"))||0,link:d("link"),capacity:Number(d("capacity"))||0};}
+
+/* ===================== views ===================== */
+async function vEvents(){
+  S.events=await api.listEvents();S.plans=signedIn()?await api.myPlans():{};
+  let h="";
+  if(signedIn()&&!myName())h+=setupCard();
+  const mine=S.events.filter(e=>e.my==="going"||isHost(e));
+  if(mine.length){const e=mine[0],lb=leaveBy(e,S.plans[e.id]);h+=`<section class="card next" style="margin-bottom:22px"><div class="body"><small>Your next event · ${countdown(e.date)}</small><h3>${esc(e.title)}</h3><p>${fmtDate(e.date)} · ${fmtTime(e.start)} · ${esc(e.venue)}</p><p>${lb?`Leave home by <strong>${fmtTime(lb)}</strong>`:"Add your travel time to get a leave-home reminder"}</p><div class="row" style="margin-top:6px"><a class="btn small" href="#event-${e.id}">Open</a></div></div></section>`;}
+  const list=S.events.filter(e=>e.status==="live"||canManage(e));
+  h+=`<div class="head"><div class="row between"><h2>Upcoming events</h2>${isOrganiser()?`<a class="btn primary small" href="#create">${icon("plus")}Create</a>`:""}</div><p>${CFG.orgName?`Events for ${esc(CFG.orgName)} residents. `:""}Tap "I'm going" and the event lands in My plan with a trip planner.</p></div>`;
+  h+=list.length?`<div class="grid">${list.map(e=>eventCard(e,S.plans[e.id])).join("")}</div>`:`<div class="empty">No upcoming events yet.${isOrganiser()?` <a href="#create">Create the first one</a>.`:""}</div>`;
+  h+=`<p class="small" style="margin-top:18px"><a href="#past">Past events and photos</a></p>`;
+  return h;
+}
+async function vPast(){
+  const list=await api.listEvents({past:true});
+  return `<p class="back"><a href="#events">Upcoming events</a></p><div class="head"><h2>Past events</h2><p>Open one to see the photos and clips, or add your own.</p></div>${list.length?`<div class="grid">${list.map(e=>eventCard(e)).join("")}</div>`:`<div class="empty">Nothing yet.</div>`}`;
+}
+async function vEvent(id){
+  const dt=await api.getEvent(id);if(!dt)return `<div class="empty">That event is not available. <a href="#events">Back to events</a></div>`;
+  S.detail=dt;const e=dt.ev;
+  if(e.status==="pending"&&!canManage(e))return `<div class="empty">This event is waiting for approval.</div>`;
+  const plan=S.plan=signedIn()?await api.getPlan(id):defaultPlan();
+  api.subscribe(id,()=>{if(route()==="event-"+id)render();});
+  const d=parseDate(e.date),past=daysUntil(e.date)<0,going=e.my==="going",inter=e.my==="interested";
+  const live=dt.media.filter(m=>m.status==="live"),minePending=dt.media.filter(m=>m.status==="pending"&&signedIn()&&m.user_id===S.user.id);
+  const rsvpRow=signedIn()?`<button class="btn ${going?"accent":"primary"}" aria-pressed="${going}" data-act="rsvp" data-id="${e.id}" data-status="going">${going?"You're going":"I'm going"}</button><button class="btn" aria-pressed="${inter}" data-act="rsvp" data-id="${e.id}" data-status="interested">Interested</button>${e.my?`<button class="btn ghost" data-act="rsvp" data-id="${e.id}" data-status="">Can't make it</button>`:""}`:`<a class="btn primary" href="#signin">Sign in to RSVP</a>`;
+  let h=`<p class="back"><a href="#events">Events</a>${signedIn()?` · <a href="#plan">My plan</a>`:""}</p>
+  <section class="hero-ev" style="${evHues(e)}"><span class="datebadge big"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span><div><small>${esc(catName(e))}${e.vis==="private"?" · residents only":""}${e.status==="pending"?" · awaiting approval":""}</small><h2>${esc(e.title)}</h2><p>${fmtDate(e.date)} · ${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""} · ${esc(e.venue)}${e.suburb?", "+esc(e.suburb):""}</p><p class="count">${countdown(e.date)}</p></div></section>
+  <div class="row" style="margin-bottom:16px">${past?"":rsvpRow}<button class="btn" data-act="copy-link" data-id="${e.id}">Share</button>${e.link?`<a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">${icon("globe")}${e.price?"Tickets":"Website"}</a>`:""}${canManage(e)?`<a class="btn dark" href="#manage-${e.id}">Manage</a>`:""}</div>
+  <div class="cols"><div>
+    <section class="panel"><h3>Details</h3><p>${esc(e.description)||"No description yet."}</p><div class="facts">
+      <div class="fact"><small>Where</small><b>${esc(e.venue)}</b>${e.address?esc(e.address)+", ":""}${esc(e.suburb)}${mapsLink(e)?` · <a href="${mapsLink(e)}" target="_blank" rel="noopener">Directions</a>`:""}</div>
+      <div class="fact"><small>When</small><b>${fmtDate(e.date)}</b>${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end)+" · "+durationText(e.start,e.end):""}</div>
+      <div class="fact"><small>Price</small><b>${e.price?money(e.price):"Free"}</b></div>
+      ${e.capacity?`<div class="fact"><small>Places</small><b>${num(e.capacity)}</b>${num(e.going.length)} going so far${e.going.length>=e.capacity?" · full":""}</div>`:""}
+      <div class="fact"><small>Hosted by</small><b>${esc(e.host_name||"Organiser")}</b></div></div></section>
+    ${dt.runsheet.length?`<section class="panel"><h3>Programme</h3>${timeline(e,dt.runsheet,false)}</section>`:""}
+    ${signedIn()&&going&&!past?travelPanel(e,plan,false)+tasksPanel(e,plan):""}
+    <section class="panel"><h3>Discussion</h3>${signedIn()?`<form id="postForm" data-id="${e.id}" novalidate><label class="f">Post to everyone going<textarea name="text" maxlength="500" placeholder="Ask a question, offer a lift, say who you're bringing" style="min-height:64px"></textarea></label><div class="row" style="margin-top:8px"><button class="btn small primary" type="submit">Post</button></div></form>`:`<p class="muted small"><a href="#signin">Sign in</a> to join the discussion.</p>`}
+      <div class="list">${dt.posts.length?dt.posts.map(p=>`<div class="item"><div class="row between"><span class="row">${avatar(p,"tiny")}<strong>${esc(p.name||"Someone")}</strong><span class="muted small">${esc(String(p.created_at).slice(0,10))}</span></span>${signedIn()&&(p.user_id===S.user.id||canManage(e))?`<button class="btn small ghost" data-act="post-del" data-id="${p.id}">Delete</button>`:""}</div><p>${esc(p.text)}</p></div>`).join(""):`<p class="muted small">No posts yet.</p>`}</div></section>
+  </div><aside>
+    <section class="panel"><h3>Who's going (${num(e.going.length)})</h3>${signedIn()?`<div class="list">${e.going.length?e.going.map(u=>personRow(u)).join(""):`<p class="muted small">${past?"Nobody RSVP'd on Revel.":"Be the first."}</p>`}</div>${e.interested.length?`<p class="muted small">${num(e.interested.length)} interested: ${e.interested.map(u=>esc(u.name||"Someone")).join(", ")}</p>`:""}`:`<p class="muted small"><a href="#signin">Sign in</a> to see who's going.</p>`}</section>
+    <section class="panel"><h3>Photos and clips (${live.length})</h3>${live.length?`<div class="list">${live.map(m=>`<button class="who" data-act="view-media" data-id="${m.id}">${avatar({name:m.kind==="video"?"Clip":"Photo",hue:m.kind==="video"?300:180},"tiny")}<span><strong>${esc(m.caption||(m.kind==="video"?"Clip":"Photo"))}</strong><small>by ${esc(m.name||"Someone")}</small></span></button>`).join("")}</div>`:`<p class="muted small">${past?"No photos yet. Add yours below.":"Photos and clips appear here after the event."}</p>`}
+      ${minePending.length?`<p class="muted small">${minePending.length} of yours waiting for approval.</p>`:""}
+      ${signedIn()?`<form id="mediaForm" data-id="${e.id}" novalidate><label class="f">Add a photo or short clip<input name="file" type="file" accept="video/*,image/*" required></label><label class="f">Caption (optional)<input name="caption" maxlength="80" placeholder="What's happening"></label><label class="check"><input name="ok" type="checkbox" required><span>Everyone recognisable in this agreed to be shown, and nobody under 18 appears.</span></label><div class="row" style="margin-top:8px"><button class="btn small primary" type="submit" id="mediaBtn">Upload for review</button></div></form>`:""}</section>
+    ${signedIn()?`<p class="small"><button class="link" data-act="report" data-kind="event" data-id="${e.id}">Report this event</button></p>`:""}
+  </aside></div>`;
+  return h;
+}
+async function vManage(id){
+  const dt=await api.getEvent(id);if(!dt)return `<div class="empty">That event is not available.</div>`;S.detail=dt;const e=dt.ev;
+  if(!canManage(e))return `<div class="empty">Only the host can manage this event. <a href="#event-${e.id}">Back to the event</a></div>`;
+  const pending=dt.media.filter(m=>m.status==="pending");
+  let h=`<p class="back"><a href="#event-${e.id}">Event page</a> · <a href="#events">Events</a></p>
+  <section class="hero-ev" style="${evHues(e)}"><div><small>Manage${e.status==="pending"?" · awaiting approval by the admin":e.status==="removed"?" · cancelled":""}</small><h2>${esc(e.title)}</h2><p>${fmtDate(e.date)} · ${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""} · ${esc(e.venue)}</p><p class="count">${countdown(e.date)}</p></div></section>
+  <div class="tiles" style="margin-bottom:16px"><div class="tile"><small>Going</small><b>${num(e.going.length)}</b></div><div class="tile"><small>Interested</small><b>${num(e.interested.length)}</b></div>${e.capacity?`<div class="tile"><small>Places left</small><b>${num(Math.max(0,e.capacity-e.going.length))}</b></div>`:""}<div class="tile"><small>Posts</small><b>${num(dt.posts.length)}</b></div></div>`;
+  h+=`<section class="panel"><h3>RSVP list</h3>${e.going.length?`<div class="list">${e.going.map(u=>personRow(u)).join("")}</div>`:`<p class="muted small">Nobody yet. Share the link.</p>`}${e.interested.length?`<p class="muted small">Interested: ${e.interested.map(u=>esc(u.name||"Someone")).join(", ")}</p>`:""}<div class="row"><button class="btn small" data-act="copy-list" data-id="${e.id}">Copy names</button><button class="btn small" data-act="copy-link" data-id="${e.id}">Copy event link</button></div></section>`;
+  h+=`<form class="panel" id="announceForm" data-id="${e.id}" novalidate><h3>Post an announcement</h3><label class="f"><textarea name="text" maxlength="500" placeholder="Everyone going sees this in the discussion" style="min-height:64px"></textarea></label><div class="row"><button class="btn small primary" type="submit">Post</button></div></form>`;
+  h+=`<section class="panel"><h3>${icon("clock")} Run sheet</h3><p class="muted small">How the night goes. Residents see it as the programme.</p>${timeline(e,dt.runsheet,true)}<form id="runForm" data-id="${e.id}" class="form" novalidate><label class="f">Time<input name="t" type="time" required></label><label class="f">What happens<input name="what" required maxlength="80" placeholder="e.g. Doors open"></label><label class="f">Who<input name="who" maxlength="40" placeholder="Optional"></label><div class="row" style="align-self:end"><button class="btn small" type="submit">Add</button></div></form></section>`;
+  if(pending.length)h+=`<section class="panel"><h3>Photos waiting for approval (${pending.length})</h3><div class="grid">${pending.map(mediaCard).join("")}</div><div class="row">${pending.map(m=>`<button class="btn small dark" data-act="media-status" data-id="${m.id}" data-status="live">Approve "${esc(m.caption||m.kind)}"</button><button class="btn small ghost" data-act="media-status" data-id="${m.id}" data-status="removed">Remove</button>`).join("")}</div></section>`;
+  h+=`<form class="panel" id="editForm" data-id="${e.id}" novalidate><h3>Event details</h3>${eventForm(e,false)}<p class="err" id="editErr" hidden></p><div class="row"><button class="btn primary small" type="submit">Save details</button></div></form>`;
+  h+=`<section class="panel"><h3>Danger zone</h3><p class="muted small">Cancelling hides the event from everyone. It can't be undone from the app.</p><div class="row">${e.status!=="removed"?`<button class="btn small danger" data-act="cancel-event" data-id="${e.id}">Cancel this event</button>`:`<span class="badge bad">Cancelled</span>`}</div></section>`;
+  return h;
+}
+function vCreate(){
+  if(!isOrganiser())return `<div class="empty">Only organisers can create events. Ask the admin to make you one.</div>`;
+  return `<div class="head"><h2>Create an event</h2><p>Any kind of event. If the type isn't listed, pick "Other" and name it; the admin approves it before it shows.</p></div><form class="panel" id="createForm" novalidate>${eventForm(null,true)}<label class="check"><input name="ok" type="checkbox" required><span>I'm responsible for this event and the details are accurate.</span></label><p class="err" id="createErr" hidden></p><div class="row"><button class="btn primary" type="submit">Create event</button><a class="btn" href="#events">Cancel</a></div></form>`;
+}
+async function vWatch(){
+  S.media=await api.listMedia();
+  return `<div class="head"><h2>Watch</h2><p>Photos and clips from past events, posted by the people who were there.</p></div>${S.media.length?`<div class="grid">${S.media.map(mediaCard).join("")}</div>`:`<div class="empty">Nothing yet. After an event, open it and add your photos.</div>`}`;
+}
+async function vPlan(){
+  if(!signedIn())return `<div class="empty">Sign in to see the events you're going to. <a class="btn primary" href="#signin" style="margin-top:12px">Sign in</a></div>`;
+  S.events=await api.listEvents();S.plans=await api.myPlans();
+  const going=S.events.filter(e=>e.my==="going"&&!isHost(e)),hosting=S.events.filter(e=>isHost(e)),inter=S.events.filter(e=>e.my==="interested");
+  let h=`<div class="head"><h2>My plan</h2><p>Your events, when to leave home, and what to bring.</p></div>`;
+  if(hosting.length)h+=`<section class="sec"><div class="sechead"><h3>Hosting (${hosting.length})</h3></div><div class="grid">${hosting.map(e=>eventCard(e,S.plans[e.id])).join("")}</div></section>`;
+  h+=`<section class="sec"><div class="sechead"><h3>Going (${going.length})</h3></div>${going.length?`<div class="grid">${going.map(e=>eventCard(e,S.plans[e.id])).join("")}</div>`:`<div class="empty">Tap "I'm going" on an event and it appears here with a trip planner.</div>`}</section>`;
+  if(inter.length)h+=`<section class="sec"><div class="sechead"><h3>Interested (${inter.length})</h3></div><div class="strip">${inter.map(miniEvent).join("")}</div></section>`;
+  return h;
+}
+async function vMenu(){
+  let h="";
+  if(!signedIn())h+=`<section class="panel"><h3>You're not signed in</h3><p class="muted">Sign in with your email to RSVP, post, and plan your trip. No password needed.</p><div class="row"><a class="btn primary" href="#signin">Sign in</a></div></section>`;
+  else{
+    const p=S.profile;
+    h+=`<section class="panel"><div class="row" style="gap:14px">${avatar(p,"big")}<div><h2>${esc(p.name||"Add your name")}</h2><p class="meta"><span>${esc(S.user.email||"")}</span><span class="badge brand">${esc(p.role)}</span></p></div></div></section>`;
+    h+=`<form class="panel" id="profileForm" novalidate><h3>Profile</h3><div class="form"><label class="f">Name<input name="name" maxlength="50" value="${esc(p.name)}" autocomplete="name"></label><label class="f">Home suburb<select name="suburb">${opts(SUBURBS.filter(s=>s!=="Online"),p.suburb,"Choose a suburb")}</select></label><label class="f wide">Bio<textarea name="bio" maxlength="200" placeholder="A line about you">${esc(p.bio||"")}</textarea></label></div><label class="switch"><span>Email me the day before an event I'm going to, with my leave-by time</span><input type="checkbox" name="notify_reminders" ${p.notify_reminders?"checked":""}></label><div class="row"><button class="btn primary small" type="submit">Save</button></div></form>`;
+    if(isOrganiser()){const mine=(S.events.length?S.events:await api.listEvents()).filter(e=>isHost(e));S.events=S.events.length?S.events:mine;h+=`<section class="panel"><h3>${icon("briefcase")} Organiser tools</h3><div class="row"><a class="btn primary small" href="#create">${icon("plus")}Create an event</a></div>${mine.length?`<div class="list">${mine.map(e=>`<div class="row between"><a class="who" href="#manage-${e.id}"><span><strong>${esc(e.title)}</strong><small>${fmtDate(e.date)} · ${num(e.going.length)} going${e.status==="pending"?" · awaiting approval":""}</small></span></a><a class="btn small" href="#manage-${e.id}">Manage</a></div>`).join("")}</div>`:`<p class="muted small">You haven't created an event yet.</p>`}</section>`;}
+    if(isAdmin())h+=`<section class="panel"><h3>${icon("shield")} Admin</h3><p class="muted small">Approve photos and "Other" events, handle reports, and give people the organiser role.</p><div class="row"><a class="btn small dark" href="#admin">Open the review queue</a></div></section>`;
+  }
+  h+=`<section class="panel"><h3>Appearance</h3><div class="row">${[["system","Match my device"],["light","Light"],["dark","Dark"]].map(t=>`<button class="chip" aria-pressed="${(PREFS.theme||"system")===t[0]}" data-act="theme" data-id="${t[0]}">${t[1]}</button>`).join("")}</div></section>`;
+  h+=`<section class="panel"><h3>About</h3><p class="muted small">Revel pilot${CFG.orgName?" for "+esc(CFG.orgName):""}. <a href="#privacy">Privacy</a>${DEMO?` · <button class="link" data-act="demo-reset">Reset demo</button>`:""}</p>${signedIn()?`<div class="row"><button class="btn small" data-act="signout">Sign out</button></div>`:""}</section>`;
+  return h;
+}
+async function vAdmin(){
+  if(!isAdmin())return `<div class="empty">Admins only.</div>`;
+  const q=S.queue=await api.adminQueue();
+  let h=`<p class="back"><a href="#menu">Menu</a></p><div class="head"><h2>Review queue</h2><p>Nothing here shows to residents until you approve it.</p></div>`;
+  h+=`<section class="panel"><h3>Photos and clips (${q.media.length})</h3>${q.media.length?`<div class="grid">${q.media.map(mediaCard).join("")}</div><div class="list">${q.media.map(m=>`<div class="row between"><span><strong>${esc(m.caption||m.kind)}</strong> <span class="muted small">by ${esc(m.name||"Someone")} · ${esc(m.event_title)}</span></span><span class="row"><button class="btn small dark" data-act="media-status" data-id="${m.id}" data-status="live">Approve</button><button class="btn small ghost" data-act="media-status" data-id="${m.id}" data-status="removed">Remove</button></span></div>`).join("")}</div>`:`<p class="muted small">Nothing waiting.</p>`}</section>`;
+  h+=`<section class="panel"><h3>Events (${q.events.length})</h3>${q.events.length?`<div class="list">${q.events.map(e=>`<div class="item"><strong>${esc(e.title)} <span class="badge brand">${esc(catName(e))}</span></strong><span class="meta"><span>${fmtDate(e.date)}</span><span>${esc(e.venue)}</span><span>by ${esc(e.host_name)}</span></span><p>${esc(e.description)}</p><div class="row"><button class="btn small dark" data-act="event-status" data-id="${e.id}" data-status="live">Approve</button><button class="btn small ghost" data-act="event-status" data-id="${e.id}" data-status="removed">Decline</button><a class="btn small" href="#event-${e.id}">Open</a></div></div>`).join("")}</div>`:`<p class="muted small">Nothing waiting.</p>`}</section>`;
+  h+=`<section class="panel"><h3>Reports (${q.reports.length})</h3>${q.reports.length?`<div class="list">${q.reports.map(r=>`<div class="item"><strong><span class="badge bad">${esc(r.reason)}</span> ${esc(r.kind)}</strong>${r.note?`<p>${esc(r.note)}</p>`:""}<div class="row">${r.kind==="event"?`<a class="btn small" href="#event-${r.target_id}">Open event</a><button class="btn small danger" data-act="event-status" data-id="${r.target_id}" data-status="removed" data-report="${r.id}">Remove event</button>`:r.kind==="media"?`<button class="btn small danger" data-act="media-status" data-id="${r.target_id}" data-status="removed" data-report="${r.id}">Remove media</button>`:`<button class="btn small danger" data-act="post-del" data-id="${r.target_id}" data-report="${r.id}">Delete post</button>`}<button class="btn small ghost" data-act="report-close" data-id="${r.id}">Keep it, close report</button></div></div>`).join("")}</div>`:`<p class="muted small">No open reports.</p>`}</section>`;
+  h+=`<form class="panel" id="roleForm" novalidate><h3>Roles</h3><p class="muted small">The person must have signed in to Revel once before you can change their role.</p><div class="form"><label class="f">Email<input name="email" type="email" required placeholder="zara@example.com"></label><label class="f">Role<select name="role">${optsKV([["organiser","Organiser: can create and manage events"],["member","Member"],["admin","Admin: everything"]],"organiser")}</select></label></div><div class="row"><button class="btn small primary" type="submit">Set role</button></div></form>`;
+  return h;
+}
+function vSignin(){
+  if(signedIn())return `<div class="empty">You're signed in as ${esc(S.user.email||"")}. <a href="#events">Go to events</a></div>`;
+  if(S.signin.sent)return `<section class="panel" style="max-width:480px;margin:0 auto"><h2>Check your email</h2><p class="muted">We sent a sign-in email to <strong>${esc(S.signin.email)}</strong>. Tap the link in it, or type the 6-digit code here.</p><form id="codeForm" novalidate><label class="f">Code<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label><p class="err" id="codeErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Sign in</button><button class="btn ghost" type="button" data-act="signin-reset">Use a different email</button></div></form><p class="muted small">No email after a minute? Check spam, then try again.</p></section>`;
+  return `<section class="panel" style="max-width:480px;margin:0 auto"><h2>Sign in</h2><p class="muted">Type your email and we'll send you a link and a code. No password to remember.</p><form id="signinForm" novalidate><label class="f">Email<input name="email" type="email" required autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.signin.email)}"></label><p class="err" id="signinErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Send me a link</button></div></form><p class="muted small">By signing in you agree to the <a href="#privacy">privacy note</a>.${DEMO?" Demo mode: any email signs you in instantly as the admin.":""}</p></section>`;
+}
+function vPrivacy(){
+  return `<p class="back"><a href="#menu">Menu</a></p><div class="head"><h2>Privacy</h2></div><section class="panel"><h3>What Revel keeps</h3><ul style="margin:0;padding-left:18px;color:var(--muted);line-height:1.7"><li>Your email, to sign you in and send reminders you've turned on.</li><li>The name, suburb and bio you choose to add.</li><li>Which events you said you're going to, your posts, and photos or clips you upload.</li><li>Your travel time and checklist for each event, visible only to you.</li></ul></section><section class="panel"><h3>Who sees what</h3><ul style="margin:0;padding-left:18px;color:var(--muted);line-height:1.7"><li>Signed-in residents see your name on events you're going to and on your posts.</li><li>Event hosts see the RSVP list for their events.</li><li>Photos show publicly only after an admin approves them.</li><li>Your email is never shown to other residents.</li></ul></section><section class="panel"><h3>Your choices</h3><p class="muted">Turn reminders off in Menu. To delete your account and everything with it, email ${CFG.adminEmail?`<a href="mailto:${esc(CFG.adminEmail)}">${esc(CFG.adminEmail)}</a>`:"the admin"}. Data is stored with Supabase in Australia. Nothing is sold or shared with advertisers.</p></section>`;
+}
+
+/* ===================== router ===================== */
+const NAV=[["events","Events","events"],["watch","Watch","watch"],["plan","My plan","plan"],["menu","Menu","menu"]];
+function route(){const h=(location.hash||"").replace(/^#/,"");return h||"events";}
+function activeTab(r){if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin"].includes(r))return "menu";return r;}
+function renderNav(r){
+  const a=activeTab(r);
+  document.getElementById("orgname").textContent=CFG.orgName||"";
+  document.getElementById("desknav").innerHTML=NAV.map(n=>`<a href="#${n[0]}"${a===n[0]?' aria-current="page"':""}>${n[1]}</a>`).join("")+(isOrganiser()?`<a class="btn primary small" href="#create">${icon("plus")}Create</a>`:"");
+  const bb=NAV.map(n=>`<a href="#${n[0]}"${a===n[0]?' aria-current="page"':""}>${icon(n[2])}${n[1]}</a>`);
+  if(isOrganiser())bb.splice(2,0,`<a class="fab" href="#create" aria-label="Create an event"><span class="k">${icon("plus")}</span></a>`);
+  document.getElementById("bottombar").innerHTML=bb.join("");
+  document.getElementById("topactions").innerHTML=signedIn()?`<a class="iconbtn" href="#menu" aria-label="Menu">${avatar(S.profile,"tiny")}</a>`:`<a class="btn small primary" href="#signin">Sign in</a>`;
+  document.getElementById("banner").innerHTML=DEMO?`<div class="notice warn">Demo mode: sample data on this phone only. Add the Supabase keys in config.js to make it real.</div>`:"";
+}
+let seq=0;
+async function render(){
+  const my=++seq,r=route();renderNav(r);
+  if(!r.startsWith("event-"))api.unsubscribe();
+  const app=document.getElementById("app");
+  const slow=setTimeout(()=>{if(my===seq)app.innerHTML=`<div class="empty">Loading…</div>`;},400);
+  try{
+    let h;
+    if(r==="watch")h=await vWatch();else if(r==="plan")h=await vPlan();else if(r==="menu")h=await vMenu();else if(r==="admin")h=await vAdmin();
+    else if(r==="create")h=vCreate();else if(r==="signin")h=vSignin();else if(r==="privacy")h=vPrivacy();else if(r==="past")h=await vPast();
+    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));
+    else h=await vEvents();
+    clearTimeout(slow);if(my!==seq)return;app.innerHTML=h;
+  }catch(err){clearTimeout(slow);if(my!==seq)return;app.innerHTML=`<div class="empty">Something went wrong: ${esc(err.message||err)}<br><br><a class="btn" href="#events">Back to events</a></div>`;}
+}
+function go(h){if(route()===h)render();else location.hash=h;}
+
+/* ===================== dialogs ===================== */
+const dlg=document.getElementById("dlg"),dlgBody=document.getElementById("dlgBody");
+function openDlg(html){dlgBody.innerHTML=html;if(!dlg.open){try{dlg.showModal();}catch(e){dlg.setAttribute("open","");}}}
+function closeDlg(){dlgBody.innerHTML="";if(dlg.open){try{dlg.close();}catch(e){dlg.removeAttribute("open");}}}
+dlg.addEventListener("click",e=>{if(e.target===dlg)closeDlg();});
+const dlgHead=t=>`<div class="row"><h3>${t}</h3><button type="button" class="btn small x" data-act="close">Close</button></div>`;
+function findMedia(id){const all=[].concat(S.media||[],S.detail?S.detail.media:[],S.queue?S.queue.media:[]);return all.find(m=>m.id===id);}
+function viewMedia(id){const m=findMedia(id);if(!m)return;const body=m.url?(m.kind==="video"?`<div class="viewer"><video src="${esc(m.url)}" controls autoplay playsinline></video></div>`:`<div class="viewer"><img src="${esc(m.url)}" alt="${esc(m.caption)}"></div>`):`<div class="poster" style="${hues(200)};aspect-ratio:16/9;border-radius:12px"><span class="tag">Demo item, no real file</span></div>`;openDlg(`${dlgHead(esc(m.caption||(m.kind==="video"?"Clip":"Photo")))}${body}<div class="meta"><span>by ${esc(m.name||"Someone")}</span>${m.event_title?`<a href="#event-${m.event_id}" data-act="close-go">${esc(m.event_title)}</a>`:""}</div>${signedIn()?`<div class="row"><button class="btn small ghost" data-act="report" data-kind="media" data-id="${m.id}">Report</button></div>`:""}`);}
+function reportDlg(kind,id){const reasons=kind==="event"?["Not a real event","Unsafe","Hateful or excludes people","Wrong details or scam","Other"]:["Someone did not agree to appear","A child appears","Offensive or unsafe","Not from this event","Other"];openDlg(`<form id="repForm" data-kind="${kind}" data-id="${id}" novalidate style="display:flex;flex-direction:column;gap:12px">${dlgHead("Report")}<label class="f">What is wrong?<select name="reason">${opts(reasons,reasons[0])}</select></label><label class="f">Anything we should know (optional)<textarea name="note" maxlength="300"></textarea></label><div class="row"><button class="btn primary" type="submit">Send report</button></div></form>`);}
+function fail(id,msg){const el=document.getElementById(id);if(el){el.textContent=msg;el.hidden=false;}else toast(msg);}
+async function run(fn,okMsg){if(S.busy)return;S.busy=true;try{await fn();if(okMsg)toast(okMsg);}catch(err){toast(err.message||String(err));}finally{S.busy=false;}}
+
+/* ===================== events ===================== */
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act,id=b.dataset.id;
+  if(a==="close"){closeDlg();}
+  else if(a==="close-go"){closeDlg();}
+  else if(a==="theme"){PREFS.theme=id;savePrefs();applyTheme();render();}
+  else if(a==="copy-link"){copyText(location.href.split("#")[0]+"#event-"+id,"Link copied. Send it to anyone you want there.");}
+  else if(a==="copy-list"){const dt=S.detail;if(dt)copyText(dt.ev.going.map(u=>u.name||"Someone").join("\n"),"Names copied.");}
+  else if(a==="view-media"){viewMedia(id);}
+  else if(a==="report"){reportDlg(b.dataset.kind,id);}
+  else if(a==="signout"){run(async()=>{await api.signOut();go("events");},"Signed out");}
+  else if(a==="signin-reset"){S.signin={sent:false,email:""};render();}
+  else if(a==="demo-reset"){location.reload();}
+  else if(a==="rsvp"){if(!signedIn()){go("signin");return;}const status=b.dataset.status||null;run(async()=>{const cur=S.events.find(x=>x.id===id)||(S.detail&&S.detail.ev.id===id?S.detail.ev:null);const next=cur&&cur.my===status?null:status;await api.setRsvp(id,next);await render();if(next==="going")toast("You're going. Find it under My plan with a trip planner.");else if(next==="interested")toast("Marked as interested.");else toast("RSVP removed.");});}
+  else if(a==="post-del"){run(async()=>{await api.deletePost(id);if(b.dataset.report)await api.closeReport(b.dataset.report);await render();},"Post deleted");}
+  else if(a==="run-del"){run(async()=>{await api.deleteRun(id);await render();});}
+  else if(a==="task-toggle"||a==="task-del"){run(async()=>{const plan=S.plan||defaultPlan();const i=Number(b.dataset.i);if(a==="task-toggle"){if(plan.tasks[i])plan.tasks[i].done=!plan.tasks[i].done;}else plan.tasks.splice(i,1);await api.savePlan(id,plan);await render();});}
+  else if(a==="media-status"){run(async()=>{await api.setMediaStatus(id,b.dataset.status);if(b.dataset.report)await api.closeReport(b.dataset.report);await render();},b.dataset.status==="live"?"Approved. It's now in Watch and on the event page.":"Removed.");}
+  else if(a==="event-status"){run(async()=>{await api.setEventStatus(id,b.dataset.status);if(b.dataset.report)await api.closeReport(b.dataset.report);await render();},b.dataset.status==="live"?"Event approved and listed.":"Event removed.");}
+  else if(a==="report-close"){run(async()=>{await api.closeReport(id);await render();},"Report closed.");}
+  else if(a==="cancel-event"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to confirm cancelling";return;}run(async()=>{await api.setEventStatus(id,"removed");go("events");},"Event cancelled.");}
+});
+document.addEventListener("submit",e=>{
+  const f=e.target;e.preventDefault();const d=n=>{const el=f.elements[n];return el?String(el.value||"").trim():"";};const checked=n=>!!(f.elements[n]&&f.elements[n].checked);
+  if(f.id==="signinForm"){const email=d("email");if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){fail("signinErr","Please enter a valid email address.");return;}run(async()=>{const r=await api.signIn(email);S.signin={sent:r!=="demo",email};if(r==="demo"){go("events");toast("Demo sign-in. You're the admin here.");}else render();});}
+  else if(f.id==="codeForm"){const code=d("code").replace(/\s/g,"");if(code.length<6){fail("codeErr","Enter the 6-digit code from the email.");return;}run(async()=>{await api.verifyCode(S.signin.email,code);S.signin={sent:false,email:""};go("events");},"Signed in.");}
+  else if(f.id==="profileForm"){if(!d("name")){toast("Please add your name.");return;}run(async()=>{await api.saveProfile({name:d("name"),suburb:d("suburb"),bio:d("bio"),notify_reminders:f.elements.notify_reminders?checked("notify_reminders"):(S.profile?S.profile.notify_reminders:true)});await render();},"Profile saved");}
+  else if(f.id==="postForm"||f.id==="announceForm"){if(!d("text"))return;if(!myName()){toast("Add your name in Menu first so people know who posted.");return;}run(async()=>{await api.addPost(f.dataset.id,d("text"));await render();},"Posted");}
+  else if(f.id==="travelForm"){run(async()=>{const plan=S.plan||defaultPlan();plan.travel_from=d("travel_from");plan.mode=d("mode")||"drive";plan.minutes=Number(d("minutes"))||0;await api.savePlan(f.dataset.id,plan);await render();},"Travel saved");}
+  else if(f.id==="taskForm"){if(!d("t"))return;run(async()=>{const plan=S.plan||defaultPlan();plan.tasks.push({t:d("t"),done:false});await api.savePlan(f.dataset.id,plan);await render();});}
+  else if(f.id==="runForm"){if(!d("t")||!d("what")){toast("Add a time and what happens.");return;}run(async()=>{await api.addRun(f.dataset.id,{t:d("t"),what:d("what"),who:d("who")});await render();});}
+  else if(f.id==="mediaForm"){const file=f.elements.file&&f.elements.file.files&&f.elements.file.files[0];if(!file){toast("Choose a photo or clip first.");return;}if(!checked("ok")){toast("Please tick the box about consent.");return;}if(file.size>100*1024*1024){toast("That file is over 100 MB. Trim the clip and try again.");return;}const btn=document.getElementById("mediaBtn");if(btn){btn.disabled=true;btn.textContent="Uploading…";}run(async()=>{await api.uploadMedia(f.dataset.id,file,d("caption"));await render();},"Uploaded. It shows once the host or admin approves it.").then(()=>{if(btn){btn.disabled=false;btn.textContent="Upload for review";}});}
+  else if(f.id==="createForm"){const p=readEventForm(f);if(!p.title||!p.cat||!p.date||!p.start||!p.venue){fail("createErr","Please fill in the name, type, date, start time and venue.");return;}if(!checked("ok")){fail("createErr","Please tick the box to confirm.");return;}p.status=(p.cat==="other"&&p.vis==="public"&&!isAdmin())?"pending":"live";run(async()=>{const id=await api.createEvent(p);go("manage-"+id);},p.status==="pending"?"Created. It will show once the admin approves it.":"Your event is live. Share the link.");}
+  else if(f.id==="editForm"){const p=readEventForm(f);if(!p.title||!p.date||!p.start||!p.venue){fail("editErr","Name, date, start time and venue are required.");return;}run(async()=>{await api.updateEvent(f.dataset.id,p);await render();},"Details saved");}
+  else if(f.id==="repForm"){run(async()=>{await api.report(f.dataset.kind,f.dataset.id,d("reason"),d("note"));closeDlg();},"Thanks. The admin will look at it.");}
+  else if(f.id==="roleForm"){const email=d("email");if(!email)return;run(async()=>{const msg=await api.setRole(email,d("role"));toast(msg||"Done");f.reset();});}
+});
+window.addEventListener("hashchange",()=>{closeDlg();render();window.scrollTo(0,0);});
+
+/* ===================== boot ===================== */
+applyTheme();
+api.init().then(render).catch(err=>{document.getElementById("app").innerHTML=`<div class="empty">Revel couldn't start: ${esc(err.message||err)}</div>`;});

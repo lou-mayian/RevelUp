@@ -382,7 +382,7 @@ async function vAdmin(){
 }
 function vSignin(){
   if(signedIn())return `<div class="empty">You're signed in as ${esc(S.user.email||"")}. <a href="#events">Go to events</a></div>`;
-  if(S.signin.sent)return `<section class="panel" style="max-width:480px;margin:0 auto"><h2>Check your email</h2><p class="muted">We sent a sign-in email to <strong>${esc(S.signin.email)}</strong>. Tap the link in it, or type the 6-digit code here.</p><form id="codeForm" novalidate><label class="f">Code<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label><p class="err" id="codeErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Sign in</button><button class="btn ghost" type="button" data-act="signin-reset">Use a different email</button></div></form><p class="muted small">No email after a minute? Check spam, then try again.</p></section>`;
+  if(S.signin.sent)return `<section class="panel" style="max-width:480px;margin:0 auto"><h2>Check your email</h2><p class="muted">${S.signin.again?"We already sent":"We sent"} a sign-in email to <strong>${esc(S.signin.email)}</strong>. It can take up to a minute to arrive. Tap the link in it once, or type the 6-digit code here.</p><form id="codeForm" novalidate><label class="f">Code<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label><p class="err" id="codeErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Sign in</button><button class="btn ghost" type="button" data-act="signin-reset">Use a different email</button></div></form><p class="muted small">No email after a minute? Check spam or Promotions. <button class="link" type="button" data-act="signin-again">Send another email</button></p></section>`;
   const ae=AUTH_ERR;AUTH_ERR="";
   return `${ae?`<div class="notice warn" style="max-width:480px;margin:0 auto 12px">${esc(ae)}</div>`:""}<section class="panel" style="max-width:480px;margin:0 auto"><h2>Sign in</h2><p class="muted">Type your email and we'll send you a link and a code. No password to remember.</p><form id="signinForm" novalidate><label class="f">Email<input name="email" type="email" required autocomplete="email" inputmode="email" placeholder="you@example.com" value="${esc(S.signin.email)}"></label><p class="err" id="signinErr" hidden></p><div class="row" style="margin-top:10px"><button class="btn primary" type="submit">Send me a link</button></div></form><p class="muted small">By signing in you agree to the <a href="#privacy">privacy note</a>.${DEMO?" Demo mode: any email signs you in instantly as the admin.":""}</p></section>`;
 }
@@ -486,6 +486,8 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act,id=b.dataset.id;
   if(a==="close"){closeDlg();}
   else if(a==="close-go"){closeDlg();}
+  else if(a==="signin-again"){const wait=30000-(Date.now()-(S.signin.at||0));if(wait>0){toast(`Please wait ${Math.ceil(wait/1000)} more seconds, then tap again.`);return;}
+    run(async()=>{try{await api.signIn(S.signin.email);}catch(err){if(!/after \d+ seconds|rate limit|security purposes/i.test(err.message||""))throw err;}S.signin.at=Date.now();S.signin.again=false;render();},"New email sent.");}
   else if(a==="filter"){S.filter=id||"";render();}
   else if(a==="set-filter"){S.filter=id||"";}
   else if(a==="copy-invite"){copyText(inviteLink(id),"Invite link copied. Send it to people in your community.");}
@@ -510,7 +512,14 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("submit",e=>{
   const f=e.target;e.preventDefault();const d=n=>{const el=f.elements[n];return el?String(el.value||"").trim():"";};const checked=n=>!!(f.elements[n]&&f.elements[n].checked);
-  if(f.id==="signinForm"){const email=d("email");if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){fail("signinErr","Please enter a valid email address.");return;}run(async()=>{const r=await api.signIn(email);S.signin={sent:r!=="demo",email};if(r==="demo"){go("events");toast("Demo sign-in. You're the admin here.");}else render();});}
+  if(f.id==="signinForm"){const email=d("email");if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){fail("signinErr","Please enter a valid email address.");return;}
+    const btn=f.querySelector('button[type="submit"]');if(btn){btn.disabled=true;btn.textContent="Sending…";}
+    run(async()=>{let r;
+      try{r=await api.signIn(email);}
+      catch(err){ // asked again within a few seconds: the first email is already on its way
+        if(/after \d+ seconds|rate limit|over_email_send_rate_limit|security purposes/i.test(err.message||"")){r="sent";S.signin={sent:true,email,again:true,at:Date.now()};render();return;}
+        if(btn){btn.disabled=false;btn.textContent="Send me a link";}throw err;}
+      S.signin={sent:r!=="demo",email,at:Date.now()};if(r==="demo"){go("events");toast("Demo sign-in. You're the admin here.");}else render();});}
   else if(f.id==="codeForm"){const code=d("code").replace(/\s/g,"");if(code.length<6){fail("codeErr","Enter the 6-digit code from the email.");return;}run(async()=>{await api.verifyCode(S.signin.email,code);S.signin={sent:false,email:""};go("events");},"Signed in.");}
   else if(f.id==="profileForm"){if(!d("name")){toast("Please add your name.");return;}run(async()=>{await api.saveProfile({name:d("name"),suburb:d("suburb"),bio:d("bio"),notify_reminders:f.elements.notify_reminders?checked("notify_reminders"):(S.profile?S.profile.notify_reminders:true)});await render();},"Profile saved");}
   else if(f.id==="postForm"||f.id==="announceForm"){if(!d("text"))return;if(!myName()){toast("Add your name in Menu first so people know who posted.");return;}run(async()=>{await api.addPost(f.dataset.id,d("text"));await render();},"Posted");}

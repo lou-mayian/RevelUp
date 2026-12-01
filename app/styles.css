@@ -244,3 +244,14 @@ footer{color:var(--muted);font-size:.84rem;padding:0 0 24px}
 .avatar.xl{width:84px;height:84px;font-size:1.6rem;flex:none}
 .photo-pick{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
 .link.small{font-size:.8rem}
+
+/* Album card preview strip and quick upload */
+.peek{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px 3px 0}
+.peek .pk{position:relative;aspect-ratio:1;overflow:hidden;border-radius:6px;background:#1c1c1c;display:block}
+.peek .pk img,.peek .pk video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.peek .pk .more{position:absolute;inset:0;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;font-weight:700}
+.peek .mini-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:0;height:0;border-left:12px solid #fff;border-top:8px solid transparent;border-bottom:8px solid transparent;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.peek.static{padding:0;margin-bottom:10px}
+.peek .pk.vid{background:#0A0A0A}
+.flyer.small img{max-height:38vh}
+.sec .sechead h3{margin:18px 0 8px}

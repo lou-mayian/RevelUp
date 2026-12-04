@@ -50,6 +50,16 @@ const PREFS=(()=>{try{return JSON.parse(localStorage.getItem("revelup-prefs")||l
 function savePrefs(){try{localStorage.setItem("revelup-prefs",JSON.stringify(PREFS));}catch(e){}}
 function applyTheme(){const r=document.documentElement;const t=PREFS.theme;if(t==="light"||t==="dark")r.setAttribute("data-theme",t);else r.removeAttribute("data-theme");}
 const PENDING={get(){try{return localStorage.getItem("revelup-join")||"";}catch(e){return "";}},set(c){try{c?localStorage.setItem("revelup-join",c):localStorage.removeItem("revelup-join");}catch(e){}}};
+const PENDING_LINK={get(){try{return localStorage.getItem("revelup-link")||"";}catch(e){return "";}},set(c){try{c?localStorage.setItem("revelup-link",c):localStorage.removeItem("revelup-link");}catch(e){}}};
+const FOODS=[["halal","Halal"],["vegetarian","Vegetarian"],["vegan","Vegan"],["no pork","No pork"],["no beef","No beef"],["gluten free","Gluten free"],["nut allergy","Nut allergy"],["dairy free","Dairy free"]];
+const foodName=f=>(FOODS.find(x=>x[0]===f)||[f,f])[1];
+const inviteUrl=(id,tok)=>location.origin+location.pathname+"#e-"+id+"."+tok;
+function qrSvg(text){try{const q=qrcode(0,"M");q.addData(text);q.make();return q.createSvgTag({cellSize:6,margin:2,scalable:true});}catch(e){return `<p class="muted small">QR code didn't load. Show the ticket number instead.</p>`;}}
+// start and end for calendars, e.g. 20261216T173000 (Sydney time); no end time means 3 hours
+function calRange(e){const st=e.start||"18:00";let en=e.end;if(!en){const hm=st.split(":").map(Number);const t=(hm[0]*60+hm[1]+180)%1440;en=String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");}let d2=e.date;if(en<=st){const x=parseDate(e.date);x.setDate(x.getDate()+1);d2=x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");}const f=(d,t)=>d.replace(/-/g,"")+"T"+t.replace(":","")+"00";return [f(e.date,st),f(d2,en)];}
+const evPlace=e=>[e.venue,e.address,e.suburb].filter(Boolean).join(", ");
+function gcalLink(e){const r=calRange(e);return "https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(e.title)+"&dates="+r[0]+"/"+r[1]+"&ctz=Australia/Sydney&location="+encodeURIComponent(evPlace(e))+"&details="+encodeURIComponent((e.description?e.description+"\n\n":"")+location.origin+location.pathname+"#event-"+e.id);}
+function icsDownload(e){const r=calRange(e);const x=v=>String(v||"").replace(/[\\;,]/g,m=>"\\"+m).replace(/\n/g,"\\n");const ics=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//RevelUp//EN","BEGIN:VEVENT","UID:"+e.id+"@getrevelup.com","DTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z","DTSTART;TZID=Australia/Sydney:"+r[0],"DTEND;TZID=Australia/Sydney:"+r[1],"SUMMARY:"+x(e.title),"LOCATION:"+x(evPlace(e)),"DESCRIPTION:"+x(e.description),"BEGIN:VALARM","TRIGGER:-PT2H","ACTION:DISPLAY","DESCRIPTION:"+x(e.title),"END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");const url=URL.createObjectURL(new Blob([ics],{type:"text/calendar"}));const a=document.createElement("a");a.href=url;a.download="revelup-event.ics";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},1500);}
 function copyText(t,okMsg){try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>toast(okMsg),()=>toast("Copy blocked. Copy the address bar instead."));return;}}catch(e){}toast("Copy blocked here. Copy the address bar instead.");}
 
 /* ===================== state ===================== */
@@ -86,7 +96,7 @@ function demoApi(){
   const name=id=>id===(S.user&&S.user.id)?(myName()||"You"):id==="host-zara"?"Zara":(people[id]||{}).name||"Someone";
   const hue=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.hue||200):id==="host-zara"?300:(people[id]||{}).hue||200;
   const sub=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.suburb||""):(people[id]||{}).suburb||"";
-  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.community_id?iAmIn(e.community_id):true)));
+  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[];const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
   const norm=e=>{const rs=rsvps.filter(r=>r.event_id===e.id);const map=r=>({user_id:r.user_id,name:name(r.user_id),hue:hue(r.user_id),suburb:sub(r.user_id),avatar_path:r.user_id===(S.user&&S.user.id)&&S.profile?S.profile.avatar_path||"":""});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;return Object.assign({},e,{cover_url:imgUrl(e.cover_path||""),community_name:commName(e.community_id),going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null});};
   const ev=id=>events.find(e=>e.id===id);
   const evTitle=id=>(ev(id)||{}).title||"";
@@ -128,6 +138,18 @@ function demoApi(){
     async report(kind,target_id,reason,note){reports.push({id:uid("rep"),kind,target_id,reason,note,status:"open",created_at:new Date().toISOString()});},
     async closeReport(id){const r=reports.find(x=>x.id===id);if(r)r.status="closed";},
     async setRole(email,r){return `Demo: ${email} would become ${r}.`;},
+    hasTickets:true,
+    async myTicket(id){return S.user?tickets.find(t=>t.event_id===id&&t.user_id===S.user.id&&t.status==="active")||null:null;},
+    async myTickets(){return S.user?tickets.filter(t=>t.user_id===S.user.id&&t.status==="active").map(t=>{const x=ev(t.event_id);return Object.assign({},t,{events:{id:x.id,title:x.title,date:x.date,start_time:x.start,venue:x.venue}});}):[];},
+    async ticketStats(id){const e=ev(id);return {taken:tickets.filter(t=>t.event_id===id&&t.status==="active").reduce((n,t)=>n+1+t.guests,0),capacity:e.capacity||0};},
+    async getTicket(id,guests,food,note){const e=ev(id);if(!e||!visible(e))throw new Error("Event not found");if(!e.tickets_on)throw new Error("This event does not use tickets");if(e.price>0)throw new Error("Paid tickets are coming soon");if(guests>(e.max_guests||0))throw new Error(`You can bring up to ${e.max_guests||0} guest(s)`);const used=tickets.filter(t=>t.event_id===id&&t.status==="active"&&t.user_id!==S.user.id).reduce((n,t)=>n+1+t.guests,0);if(e.capacity&&used+1+guests>e.capacity)throw new Error(e.capacity-used<=0?"Sorry, this event is sold out":`Only ${e.capacity-used} place(s) left`);let t=tickets.find(x=>x.event_id===id&&x.user_id===S.user.id);if(t)Object.assign(t,{guests,food,food_note:note,status:"active"});else{t={id:uid("t"),event_id:id,user_id:S.user.id,code:"RU-"+Math.random().toString(36).slice(2,8).toUpperCase(),guests,food,food_note:note,status:"active",checked_in_at:null,amount_cents:0,created_at:new Date().toISOString()};tickets.push(t);}rsvps=rsvps.filter(r=>!(r.event_id===id&&r.user_id===S.user.id));rsvps.push({event_id:id,user_id:S.user.id,status:"going"});return t.code;},
+    async cancelTicket(id){const t=tickets.find(x=>x.event_id===id&&x.user_id===S.user.id&&!x.checked_in_at);if(t)t.status="cancelled";rsvps=rsvps.filter(r=>!(r.event_id===id&&r.user_id===S.user.id));},
+    async listTickets(id){return tickets.filter(t=>t.event_id===id).map(t=>Object.assign({},t,{name:name(t.user_id)}));},
+    async checkIn(id,code,undo){const t=tickets.find(x=>x.event_id===id&&x.code===String(code).trim().toUpperCase());if(!t)throw new Error("No ticket with that number for this event");if(t.status!=="active")throw new Error("This ticket was cancelled");const was=t.checked_in_at;t.checked_in_at=undo?null:(t.checked_in_at||new Date().toISOString());return {code:t.code,name:name(t.user_id),guests:t.guests,food:t.food,status:t.status,checked_in_at:t.checked_in_at,already:!!was&&!undo};},
+    async eventLink(id,fresh){const e=ev(id);if(fresh||!e.tok)e.tok=Math.random().toString(36).slice(2,12);return e.tok;},
+    async openLink(id,tok){const e=ev(id);if(!e||!S.user||e.tok!==tok)return false;if(!access.includes(id+":"+S.user.id))access.push(id+":"+S.user.id);return true;},
+    async eventPreview(id,tok){const e=ev(id);if(!e||(e.vis!=="public"&&e.tok!==tok))return null;return {id:e.id,title:e.title,date:e.date,start_time:e.start,venue:e.venue,suburb:e.suburb,cover_path:e.cover_path||"",host_name:e.host_name||""};},
+    _demoBecome(uid2,nm){S.user={id:uid2,email:uid2+"@demo"};S.profile={id:uid2,name:nm||"",suburb:"",bio:"",interests:[],role:"member",hue:120,notify_reminders:true};people[uid2]={name:nm||"",hue:120,suburb:""};},
     subscribe(){},unsubscribe(){}
   };
 }
@@ -141,20 +163,22 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
   // Event photos are private: ask Supabase for links that work for one hour, only for people allowed to see them.
   async function sign(list){const paths=[...new Set(list.map(m=>m.path).filter(Boolean))];if(!paths.length)return list;try{const {data}=await sb.storage.from("media").createSignedUrls(paths,3600);const map={};(data||[]).forEach(x=>{if(x&&x.signedUrl&&x.path)map[x.path]=x.signedUrl;});list.forEach(m=>{m.url=map[m.path]||"";});}catch(e){}return list;}
   const fail=err=>{throw new Error((err&&err.message)||String(err));};
-  let HAS_COMMS=true;
+  let HAS_COMMS=true,HAS_TICKETS=true;
   const EV_BASE="*, host:profiles!events_host_id_fkey(name,avatar_path), rsvps(user_id,status,profiles(name,hue,suburb,avatar_path))";
   const evSel=()=>HAS_COMMS?EV_BASE+", community:communities(name)":EV_BASE;
   function normEvent(e){const rs=e.rsvps||[];const map=r=>({user_id:r.user_id,name:(r.profiles&&r.profiles.name)||"",hue:(r.profiles&&r.profiles.hue)||200,suburb:(r.profiles&&r.profiles.suburb)||"",avatar_path:(r.profiles&&r.profiles.avatar_path)||""});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;
-    return {id:e.id,cover_url:imgUrl(e.cover_path||""),host_avatar:(e.host&&e.host.avatar_path)||"",community_id:e.community_id||null,community_name:(e.community&&e.community.name)||"",host_id:e.host_id,host_name:(e.host&&e.host.name)||"",title:e.title,cat:e.cat,custom:e.custom||"",vis:e.vis,date:e.date,start:(e.start_time||"").slice(0,5),end:(e.end_time||"").slice(0,5),venue:e.venue,address:e.address||"",suburb:e.suburb||"",description:e.description||"",price:Number(e.price)||0,link:e.link||"",capacity:e.capacity||0,status:e.status,going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null};}
+    return {id:e.id,cover_url:imgUrl(e.cover_path||""),host_avatar:(e.host&&e.host.avatar_path)||"",community_id:e.community_id||null,community_name:(e.community&&e.community.name)||"",host_id:e.host_id,host_name:(e.host&&e.host.name)||"",title:e.title,cat:e.cat,custom:e.custom||"",vis:e.vis,date:e.date,start:(e.start_time||"").slice(0,5),end:(e.end_time||"").slice(0,5),venue:e.venue,address:e.address||"",suburb:e.suburb||"",description:e.description||"",price:Number(e.price)||0,link:e.link||"",capacity:e.capacity||0,status:e.status,tickets_on:!!e.tickets_on,max_guests:e.max_guests||0,ask_food:e.ask_food!==false,going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null};}
   const normPost=p=>({id:p.id,event_id:p.event_id,user_id:p.user_id,name:(p.profiles&&p.profiles.name)||"",hue:(p.profiles&&p.profiles.hue)||200,avatar_path:(p.profiles&&p.profiles.avatar_path)||"",text:p.text,created_at:p.created_at});
   const normMedia=m=>({id:m.id,event_id:m.event_id,user_id:m.user_id,name:(m.profiles&&m.profiles.name)||"",path:m.path,url:"",kind:m.kind,caption:m.caption||"",status:m.status,created_at:m.created_at,event_title:(m.events&&m.events.title)||"",event_date:(m.events&&m.events.date)||"",event_cover:imgUrl((m.events&&m.events.cover_path)||"")});
-  const toRow=p=>Object.assign(HAS_COMMS?{community_id:p.community_id||null}:{},{title:p.title,cat:p.cat,custom:p.custom||"",vis:p.vis,date:p.date,start_time:p.start,end_time:p.end||null,venue:p.venue,address:p.address||"",suburb:p.suburb||"",description:p.description||"",price:Number(p.price)||0,link:p.link||"",capacity:Number(p.capacity)||0,status:p.status||"live"});
+  const toRow=p=>Object.assign(HAS_COMMS?{community_id:p.community_id||null}:{},{title:p.title,cat:p.cat,custom:p.custom||"",vis:p.vis,date:p.date,start_time:p.start,end_time:p.end||null,venue:p.venue,address:p.address||"",suburb:p.suburb||"",description:p.description||"",price:Number(p.price)||0,link:p.link||"",capacity:Number(p.capacity)||0,status:p.status||"live"},HAS_TICKETS?{tickets_on:!!p.tickets_on,max_guests:Number(p.max_guests)||0,ask_food:p.ask_food!==false}:{});
   async function setSession(session){S.user=session?session.user:null;if(S.user){const {data}=await sb.from("profiles").select("*").eq("id",S.user.id).maybeSingle();S.profile=data||{id:S.user.id,name:"",suburb:"",bio:"",interests:[],role:"member",hue:200,notify_reminders:true};}else S.profile=null;}
   return {
     demo:false,
     get hasComms(){return HAS_COMMS;},
+    get hasTickets(){return HAS_TICKETS;},
     async init(){
-      const probe=await sb.from("communities").select("id").limit(1);if(probe.error&&/communities|PGRST205|42P01|schema cache/i.test((probe.error.code||"")+" "+(probe.error.message||"")))HAS_COMMS=false;
+      const [probe,pt]=await Promise.all([sb.from("communities").select("id").limit(1),sb.from("tickets").select("id").limit(1)]);if(probe.error&&/communities|PGRST205|42P01|schema cache/i.test((probe.error.code||"")+" "+(probe.error.message||"")))HAS_COMMS=false;
+      if(pt.error&&(pt.error.code==="PGRST205"||pt.error.code==="42P01"||/schema cache/i.test(pt.error.message||"")))HAS_TICKETS=false; // only "the table doesn't exist yet", not "signed out"
       const {data}=await sb.auth.getSession();await setSession(data.session);
       sb.auth.onAuthStateChange((evt,session)=>{
         if(evt!=="SIGNED_IN"&&evt!=="SIGNED_OUT"&&evt!=="USER_UPDATED")return;
@@ -201,6 +225,16 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async report(kind,target_id,reason,note){const {error}=await sb.from("reports").insert({kind,target_id,user_id:S.user?S.user.id:null,reason,note:note||""});if(error)fail(error);},
     async closeReport(id){const {error}=await sb.from("reports").update({status:"closed"}).eq("id",id);if(error)fail(error);},
     async setRole(email,r){const {data,error}=await sb.rpc("set_role_by_email",{p_email:email,p_role:r});if(error)fail(error);return data;},
+    async myTicket(id){if(!S.user||!HAS_TICKETS)return null;const {data}=await sb.from("tickets").select("*").eq("event_id",id).eq("user_id",S.user.id).eq("status","active").maybeSingle();return data||null;},
+    async myTickets(){if(!S.user||!HAS_TICKETS)return [];const {data}=await sb.from("tickets").select("*, events(id,title,date,start_time,venue)").eq("user_id",S.user.id).eq("status","active");return (data||[]).filter(t=>t.events);},
+    async ticketStats(id){if(!S.user||!HAS_TICKETS)return null;const {data,error}=await sb.rpc("ticket_stats",{ev:id});if(error)return null;return (data&&data[0])||null;},
+    async getTicket(id,guests,food,note){const {data,error}=await sb.rpc("get_ticket",{ev:id,n_guests:guests,food_list:food,note:note||""});if(error)fail(error);return data;},
+    async cancelTicket(id){const {error}=await sb.rpc("cancel_ticket",{ev:id});if(error)fail(error);},
+    async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},
+    async checkIn(id,code,undo){const {data,error}=await sb.rpc("check_in",{ev:id,ticket_code:code,undo:!!undo});if(error)fail(error);return data&&data[0];},
+    async eventLink(id,fresh){const {data,error}=await sb.rpc("event_link",{ev:id,fresh:!!fresh});if(error)fail(error);return data;},
+    async openLink(id,tok){const {data,error}=await sb.rpc("open_event_link",{ev:id,tok});if(error)fail(error);return !!data;},
+    async eventPreview(id,tok){const {data,error}=await sb.rpc("event_preview",{ev:id,tok});if(error)return null;return (data&&data[0])||null;},
     subscribe(id,cb){this.unsubscribe();try{S.sub=sb.channel("ev-"+id).on("postgres_changes",{event:"*",schema:"public",table:"rsvps",filter:"event_id=eq."+id},cb).on("postgres_changes",{event:"*",schema:"public",table:"posts",filter:"event_id=eq."+id},cb).subscribe();}catch(e){}},
     unsubscribe(){if(S.sub){try{sb.removeChannel(S.sub);}catch(e){}S.sub=null;}}
   };
@@ -208,12 +242,12 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
 const api=DEMO?demoApi():supaApi();
 
 /* ===================== pieces ===================== */
-function visLabel(e){if(e.vis!=="private")return "";return e.community_name?`${e.community_name} members only`:"Signed-in people only";}
+function visLabel(e){if(e.vis==="link")return "Invite only";if(e.vis!=="private")return "";return e.community_name?`${e.community_name} members only`:"Signed-in people only";}
 function eventCard(e,plan){
   const d=parseDate(e.date),lb=leaveBy(e,plan);
   const rsvpBtns=signedIn()?`<button class="btn small ${e.my==="going"?"accent":"primary"}" aria-pressed="${e.my==="going"}" data-act="rsvp" data-id="${e.id}" data-status="going">${e.my==="going"?"Going":"I'm going"}</button><button class="btn small" aria-pressed="${e.my==="interested"}" data-act="rsvp" data-id="${e.id}" data-status="interested">Interested</button>`:`<a class="btn small primary" href="#signin">Sign in to RSVP</a>`;
   return `<article class="card">
-    <a class="poster${e.cover_url?" has-cover":""}" href="#event-${e.id}" style="${evHues(e)}">${e.cover_url?`<img src="${esc(e.cover_url)}" alt="" loading="lazy">`:""}<span class="tag">${esc(catName(e))}</span>${e.community_name?`<span class="tag comm" style="top:40px">${esc(e.community_name)}${e.vis==="private"?" · members":""}</span>`:""}<span class="datebadge"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span>${e.status==="pending"?'<span class="tag right" style="top:58px">Awaiting approval</span>':""}<span class="ptitle">${esc(e.title)}</span></a>
+    <a class="poster${e.cover_url?" has-cover":""}" href="#event-${e.id}" style="${evHues(e)}">${e.cover_url?`<img src="${esc(e.cover_url)}" alt="" loading="lazy">`:""}<span class="tag">${esc(catName(e))}</span>${e.community_name?`<span class="tag comm" style="top:40px">${esc(e.community_name)}${e.vis==="private"?" · members":""}</span>`:e.vis==="link"?`<span class="tag comm" style="top:40px">Invite only</span>`:""}<span class="datebadge"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span>${e.status==="pending"?'<span class="tag right" style="top:58px">Awaiting approval</span>':""}<span class="ptitle">${esc(e.title)}</span></a>
     <div class="body">
       <div class="meta"><span>${fmtDate(e.date)}</span><span>${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""}</span></div>
       <div class="meta"><span>${icon("pin")}${esc(e.venue)}${e.suburb?", "+esc(e.suburb):""}</span></div>
@@ -258,13 +292,13 @@ function commField(e){
   return `<label class="f">Community<select name="community_id">${optsKV(pairs,e.community_id||"",isOrganiser()?"None, my own event":null)}</select></label>`;
 }
 function eventForm(e,isNew){
-  e=e||{community_id:(S.filter||(hostComms()[0]||{}).id||""),title:"",cat:"",custom:"",vis:S.filter||hostComms().length?"private":"public",date:"",start:"",end:"",venue:"",address:"",suburb:"",description:"",price:0,link:"",capacity:0};
+  if(!e){const cid=S.filter||(isOrganiser()?"":(hostComms()[0]||{}).id||"");e={community_id:cid,title:"",cat:"",custom:"",vis:cid?"private":api.hasTickets?"link":"public",date:"",start:"",end:"",venue:"",address:"",suburb:"",description:"",price:0,link:"",capacity:0,tickets_on:!!api.hasTickets,max_guests:0,ask_food:true};}
   return `<div class="form">
     <label class="f wide">Event name<input name="title" required maxlength="80" value="${esc(e.title)}" placeholder="e.g. Rooftop Social: December Edition"></label>
     <label class="f">Type<select name="cat" required>${optsKV(CATS.map(c=>[c.id,c.name]),e.cat,isNew?"Choose a type":null)}</select></label>
     <label class="f">If "Other", name it<input name="custom" maxlength="40" value="${esc(e.custom)}" placeholder="e.g. Car meet, chess night"></label>
     ${commField(e)}
-    <label class="f">Who can see it<select name="vis">${optsKV([["public","Everyone, anyone with the link"],["private","Members of the community only"]],e.vis)}</select></label>
+    <label class="f">Who can see it<select name="vis">${optsKV([["public","Everyone (listed for all)"]].concat(api.hasTickets||e.vis==="link"?[["link","Only people with the invite link"]]:[],[["private","Members of the community only"]]),e.vis)}</select></label>
     <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}" ${isNew?`min="${todayStr()}"`:""}></label>
     <label class="f">Starts<input name="start" type="time" required value="${esc(e.start)}"></label>
     <label class="f">Ends<input name="end" type="time" value="${esc(e.end)}"></label>
@@ -272,11 +306,12 @@ function eventForm(e,isNew){
     <label class="f">Street address<input name="address" maxlength="80" value="${esc(e.address)}" placeholder="For directions"></label>
     <label class="f">Suburb<select name="suburb">${opts(SUBURBS,e.suburb,"Choose")}</select></label>
     <label class="f">Price per person (0 for free)<input name="price" type="number" min="0" step="1" inputmode="numeric" value="${e.price||0}"></label>
-    <label class="f">Places (0 for no limit)<input name="capacity" type="number" min="0" inputmode="numeric" value="${e.capacity||0}"></label>
-    <label class="f wide">Tickets or website link<input name="link" type="url" maxlength="200" value="${esc(e.link)}" placeholder="https://"></label>
+    <label class="f">Places, counting guests (0 for no limit)<input name="capacity" type="number" min="0" inputmode="numeric" value="${e.capacity||0}"></label>
+    ${api.hasTickets?`<div class="f wide tixset"><b>Tickets</b><label class="check"><input type="checkbox" name="tickets_on"${e.tickets_on?" checked":""}><span>Use tickets: each person gets a ticket with a QR code to show at the door. Free for now; paid tickets are coming.</span></label><label class="f">Guests each person can bring<select name="max_guests">${optsKV([["0","None, just themselves"],["1","1 guest (+1)"],["2","2 guests"],["3","3 guests"]],String(e.max_guests||0))}</select></label><label class="check"><input type="checkbox" name="ask_food"${e.ask_food!==false?" checked":""}><span>Ask about food needs (halal, vegetarian, allergies)</span></label></div>`:""}
+    <label class="f wide">Outside tickets or website link (optional)<input name="link" type="url" maxlength="200" value="${esc(e.link)}" placeholder="https://"></label>
     <label class="f wide">Flyer, banner or photo (optional)<input name="cover" type="file" accept="image/*"><small class="muted">Shown at the top of the event. ${e&&e.cover_url?"Choose a new one to replace the current flyer.":"A poster or photo works best."}</small></label>${e&&e.cover_url?`<label class="check"><input type="checkbox" name="nocover"><span>Remove the current flyer</span></label>`:""}<label class="f wide">Description<textarea name="description" maxlength="800" placeholder="What happens, who it's for, what to bring.">${esc(e.description)}</textarea></label></div>`;
 }
-function readEventForm(f){const d=n=>{const el=f.elements[n];return el?String(el.value||"").trim():"";};return {community_id:d("community_id")||null,title:d("title"),cat:d("cat")||"other",custom:d("custom"),vis:d("vis")||"public",date:d("date"),start:d("start"),end:d("end"),venue:d("venue"),address:d("address"),suburb:d("suburb"),description:d("description"),price:Number(d("price"))||0,link:d("link"),capacity:Number(d("capacity"))||0};}
+function readEventForm(f){const d=n=>{const el=f.elements[n];return el?String(el.value||"").trim():"";};return {community_id:d("community_id")||null,title:d("title"),cat:d("cat")||"other",custom:d("custom"),vis:d("vis")||"public",date:d("date"),start:d("start"),end:d("end"),venue:d("venue"),address:d("address"),suburb:d("suburb"),description:d("description"),price:Number(d("price"))||0,link:d("link"),capacity:Number(d("capacity"))||0,tickets_on:!!(f.elements.tickets_on&&f.elements.tickets_on.checked),max_guests:Number(d("max_guests"))||0,ask_food:f.elements.ask_food?f.elements.ask_food.checked:true};}
 
 /* ===================== views ===================== */
 async function vEvents(){
@@ -306,17 +341,22 @@ async function vEvent(id){
   api.subscribe(id,()=>{if(route()==="event-"+id)render();});
   const d=parseDate(e.date),past=daysUntil(e.date)<0,going=e.my==="going",inter=e.my==="interested";
   const live=dt.media.filter(m=>m.status==="live");S.albumIds=live.map(m=>m.id);const minePending=dt.media.filter(m=>m.status==="pending"&&signedIn()&&m.user_id===S.user.id);
+  const tk=e.tickets_on&&api.hasTickets;let mine=null,stats=null;
+  if(tk&&signedIn()){const r2=await Promise.all([api.myTicket(id),api.ticketStats(id)]);mine=r2[0];stats=r2[1];}S.myTicket=mine;
+  const left=stats&&stats.capacity?Math.max(0,stats.capacity-stats.taken):null;
+  if(e.vis==="link"&&canManage(e)&&api.hasTickets){try{S.invite={id:e.id,tok:await api.eventLink(e.id)};}catch(x){S.invite=null;}}
+  const ticketRow=!signedIn()?`<a class="btn primary" href="#signin">Sign in to get a ticket</a>`:mine?`<a class="btn accent" href="#ticket-${e.id}">Your ticket</a><button class="btn" data-act="ticket-dlg" data-id="${e.id}">Change</button>`:e.price>0?`<button class="btn" disabled>Paid tickets coming soon</button>`:left===0?`<button class="btn" disabled>Sold out</button>`:`<button class="btn primary" data-act="ticket-dlg" data-id="${e.id}">Get free ticket</button>`;
   const rsvpRow=signedIn()?`<button class="btn ${going?"accent":"primary"}" aria-pressed="${going}" data-act="rsvp" data-id="${e.id}" data-status="going">${going?"You're going":"I'm going"}</button><button class="btn" aria-pressed="${inter}" data-act="rsvp" data-id="${e.id}" data-status="interested">Interested</button>${e.my?`<button class="btn ghost" data-act="rsvp" data-id="${e.id}" data-status="">Can't make it</button>`:""}`:`<a class="btn primary" href="#signin">Sign in to RSVP</a>`;
   let h=`<p class="back"><a href="#events">Events</a>${signedIn()?` · <a href="#plan">My plan</a>`:""}</p>
   ${e.cover_url?`<figure class="flyer"><img src="${esc(e.cover_url)}" alt="Flyer for ${esc(e.title)}"></figure>`:""}
   <section class="hero-ev" style="${evHues(e)}"><span class="datebadge big"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span><div><small>${esc(catName(e))}${visLabel(e)?" · "+esc(visLabel(e)):""}${e.status==="pending"?" · awaiting approval":""}</small><h2>${esc(e.title)}</h2><p>${fmtDate(e.date)} · ${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""} · ${esc(e.venue)}${e.suburb?", "+esc(e.suburb):""}</p><p class="count">${countdown(e.date)}</p></div></section>
-  <div class="row" style="margin-bottom:16px">${past?"":rsvpRow}<button class="btn" data-act="copy-link" data-id="${e.id}">Share</button>${e.link?`<a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">${icon("globe")}${e.price?"Tickets":"Website"}</a>`:""}${canManage(e)?`<a class="btn dark" href="#manage-${e.id}">Manage</a>`:""}</div>
+  <div class="row" style="margin-bottom:16px">${past?"":tk?ticketRow:rsvpRow}${!past&&(going||mine)?`<button class="btn" data-act="cal" data-id="${e.id}">Add to calendar</button>`:""}${e.vis==="link"&&!canManage(e)?"":`<button class="btn" data-act="copy-link" data-id="${e.id}">${e.vis==="link"?"Share invite":"Share"}</button>`}${e.link?`<a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">${icon("globe")}${e.price?"Tickets":"Website"}</a>`:""}${canManage(e)?`<a class="btn dark" href="#manage-${e.id}">Manage</a>`:""}</div>
   <div class="cols"><div>
     <section class="panel"><h3>Details</h3><p>${esc(e.description)||"No description yet."}</p><div class="facts">
       <div class="fact"><small>Where</small><b>${esc(e.venue)}</b>${e.address?esc(e.address)+", ":""}${esc(e.suburb)}${mapsLink(e)?` · <a href="${mapsLink(e)}" target="_blank" rel="noopener">Directions</a>`:""}</div>
       <div class="fact"><small>When</small><b>${fmtDate(e.date)}</b>${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end)+" · "+durationText(e.start,e.end):""}</div>
       <div class="fact"><small>Price</small><b>${e.price?money(e.price):"Free"}</b></div>
-      ${e.capacity?`<div class="fact"><small>Places</small><b>${num(e.capacity)}</b>${num(e.going.length)} going so far${e.going.length>=e.capacity?" · full":""}</div>`:""}
+      ${tk&&stats&&stats.capacity?`<div class="fact"><small>Tickets</small><b>${left?num(left)+" left":"Sold out"}</b>of ${num(stats.capacity)} places</div>`:e.capacity?`<div class="fact"><small>Places</small><b>${num(e.capacity)}</b>${num(e.going.length)} going so far${e.going.length>=e.capacity?" · full":""}</div>`:""}
       <div class="fact"><small>Hosted by</small><b>${esc(e.host_name||"Organiser")}</b></div></div></section>
     ${dt.runsheet.length?`<section class="panel"><h3>Programme</h3>${timeline(e,dt.runsheet,false)}</section>`:""}
     ${signedIn()&&going&&!past?travelPanel(e,plan,false)+tasksPanel(e,plan):""}
@@ -338,6 +378,13 @@ async function vManage(id){
   let h=`<p class="back"><a href="#event-${e.id}">Event page</a> · <a href="#events">Events</a></p>
   <section class="hero-ev" style="${evHues(e)}"><div><small>Manage${e.status==="pending"?" · awaiting approval by the admin":e.status==="removed"?" · cancelled":""}</small><h2>${esc(e.title)}</h2><p>${fmtDate(e.date)} · ${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""} · ${esc(e.venue)}</p><p class="count">${countdown(e.date)}</p></div></section>
   <div class="tiles" style="margin-bottom:16px"><div class="tile"><small>Going</small><b>${num(e.going.length)}</b></div><div class="tile"><small>Interested</small><b>${num(e.interested.length)}</b></div>${e.capacity?`<div class="tile"><small>Places left</small><b>${num(Math.max(0,e.capacity-e.going.length))}</b></div>`:""}<div class="tile"><small>Posts</small><b>${num(dt.posts.length)}</b></div></div>`;
+  if(e.vis==="link"&&api.hasTickets){try{S.invite={id:e.id,tok:await api.eventLink(e.id)};}catch(x){S.invite=null;}
+    if(S.invite){const url=inviteUrl(e.id,S.invite.tok);h+=`<section class="panel"><h3>Invite link</h3><p class="muted small">Only people you send this link to can see the event and get a ticket. Send it in WhatsApp, a text or email.</p><input class="linkbox" readonly value="${esc(url)}" aria-label="Invite link"><div class="row"><button class="btn small primary" data-act="copy-link" data-id="${e.id}">Share invite</button><a class="btn small" href="https://wa.me/?text=${encodeURIComponent(inviteText(e)+" "+url)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn small ghost" data-act="new-link" data-id="${e.id}">Make a new link</button></div></section>`;}}
+  if(e.tickets_on&&api.hasTickets){const tix=await api.listTickets(id);S.tix=tix;const act=tix.filter(t=>t.status==="active");const ppl=t=>1+(t.guests||0);const people=act.reduce((n,t)=>n+ppl(t),0);const arrived=act.filter(t=>t.checked_in_at).reduce((n,t)=>n+ppl(t),0);const fc={};act.forEach(t=>(t.food||[]).forEach(f=>{fc[f]=(fc[f]||0)+1;}));const notes=act.filter(t=>t.food_note);
+    h+=`<section class="panel"><div class="row between"><h3>Tickets</h3><a class="btn small primary" href="#checkin-${e.id}">Check in at the door</a></div><div class="tiles"><div class="tile"><small>Tickets</small><b>${num(act.length)}</b></div><div class="tile"><small>People with guests</small><b>${num(people)}</b></div><div class="tile"><small>Arrived</small><b>${num(arrived)}</b></div>${e.capacity?`<div class="tile"><small>Places left</small><b>${num(Math.max(0,e.capacity-people))}</b></div>`:""}</div>
+    ${Object.keys(fc).length?`<p><strong>Food needs:</strong> ${Object.keys(fc).map(f=>`${esc(foodName(f))} ${fc[f]}`).join(" · ")}</p>`:e.ask_food?`<p class="muted small">No food needs yet.</p>`:""}${notes.length?`<ul class="notes">${notes.map(t=>`<li><strong>${esc(t.name||"Someone")}:</strong> ${esc(t.food_note)}</li>`).join("")}</ul>`:""}
+    ${act.length?`<div class="list">${act.map(t=>`<div class="item row between"><span><strong>${esc(t.name||"Someone")}</strong>${t.guests?` + ${t.guests} guest${t.guests>1?"s":""}`:""}<br><span class="muted small">${esc(t.code)}${(t.food||[]).length?" · "+esc(t.food.map(foodName).join(", ")):""}</span></span>${t.checked_in_at?`<button class="btn small ghost" data-act="checkin-undo" data-id="${e.id}" data-code="${esc(t.code)}">Arrived · Undo</button>`:`<button class="btn small" data-act="checkin-do" data-id="${e.id}" data-code="${esc(t.code)}">Check in</button>`}</div>`).join("")}</div>`:`<p class="muted small">No tickets yet. Share the invite link.</p>`}
+    <div class="row"><button class="btn small" data-act="copy-tix" data-id="${e.id}">Copy guest list</button></div></section>`;}
   h+=`<section class="panel"><h3>RSVP list</h3>${e.going.length?`<div class="list">${e.going.map(u=>personRow(u)).join("")}</div>`:`<p class="muted small">Nobody yet. Share the link.</p>`}${e.interested.length?`<p class="muted small">Interested: ${e.interested.map(u=>esc(u.name||"Someone")).join(", ")}</p>`:""}<div class="row"><button class="btn small" data-act="copy-list" data-id="${e.id}">Copy names</button><button class="btn small" data-act="copy-link" data-id="${e.id}">Copy event link</button></div></section>`;
   h+=`<form class="panel" id="announceForm" data-id="${e.id}" novalidate><h3>Post an announcement</h3><label class="f"><textarea name="text" maxlength="500" placeholder="Everyone going sees this in the discussion" style="min-height:64px"></textarea></label><div class="row"><button class="btn small primary" type="submit">Post</button></div></form>`;
   h+=`<section class="panel"><h3>${icon("clock")} Run sheet</h3><p class="muted small">How the night goes. Residents see it as the programme.</p>${timeline(e,dt.runsheet,true)}<form id="runForm" data-id="${e.id}" class="form" novalidate><label class="f">Time<input name="t" type="time" required></label><label class="f">What happens<input name="what" required maxlength="80" placeholder="e.g. Doors open"></label><label class="f">Who<input name="who" maxlength="40" placeholder="Optional"></label><div class="row" style="align-self:end"><button class="btn small" type="submit">Add</button></div></form></section>`;
@@ -345,6 +392,70 @@ async function vManage(id){
   h+=`<form class="panel" id="editForm" data-id="${e.id}" novalidate><h3>Event details</h3>${eventForm(e,false)}<p class="err" id="editErr" hidden></p><div class="row"><button class="btn primary small" type="submit">Save details</button></div></form>`;
   h+=`<section class="panel"><h3>Danger zone</h3><p class="muted small">Cancelling hides the event from everyone. It can't be undone from the app.</p><div class="row">${e.status!=="removed"?`<button class="btn small danger" data-act="cancel-event" data-id="${e.id}">Cancel this event</button>`:`<span class="badge bad">Cancelled</span>`}</div></section>`;
   return h;
+}
+function inviteText(e){return `You're invited to ${e.title} on ${fmtDate(e.date)} at ${fmtTime(e.start)}${e.venue?", "+e.venue:""}. Get your ${e.price>0?"":"free "}ticket on RevelUp:`;}
+async function vInvite(arg){
+  const k=arg.lastIndexOf(".");const id=arg.slice(0,k),tok=arg.slice(k+1);
+  if(!id||!tok)return `<div class="empty">This invite link isn't complete. Ask the host to send it again.</div>`;
+  if(signedIn()){const ok=await api.openLink(id,tok);PENDING_LINK.set("");
+    if(ok){setTimeout(()=>{try{history.replaceState(null,"",location.pathname+location.search+"#event-"+id);}catch(x){}render();},0);return `<div class="empty">Opening your invite…</div>`;}
+    return `<div class="empty">This invite link doesn't work any more. Ask the host to send you the new link.<br><br><a class="btn" href="#events">Go to events</a></div>`;}
+  PENDING_LINK.set(arg);const p=await api.eventPreview(id,tok);
+  if(!p){PENDING_LINK.set("");return `<div class="empty">This invite link doesn't work any more. Ask the host to send you the new link.</div>`;}
+  const cover=p.cover_path?imgUrl(p.cover_path):"";
+  return `${cover?`<figure class="flyer"><img src="${esc(cover)}" alt="Flyer for ${esc(p.title)}"></figure>`:""}<section class="panel invite"><small class="muted">You're invited${p.host_name?" by "+esc(p.host_name):""}</small><h2>${esc(p.title)}</h2><p>${fmtDate(p.date)} · ${fmtTime(String(p.start_time||"").slice(0,5))} · ${esc(p.venue)}${p.suburb?", "+esc(p.suburb):""}</p><div class="row"><a class="btn primary" href="#signin">Sign in to get your ticket</a></div><p class="muted small">New to RevelUp? Type your email and we'll send you a 6-digit code. It takes a minute, and this invite will be waiting for you.</p></section>`;
+}
+async function vTicket(id){
+  if(!signedIn())return `<div class="empty">Sign in to see your ticket. <a class="btn primary" href="#signin" style="margin-top:12px">Sign in</a></div>`;
+  const dt=await api.getEvent(id);if(!dt)return `<div class="empty">That event is not available. <a href="#events">Back to events</a></div>`;
+  S.detail=dt;const e=dt.ev;const t=await api.myTicket(id);S.myTicket=t;
+  if(!t)return `<div class="empty">You don't have a ticket for this event yet. <a class="btn primary" href="#event-${e.id}" style="margin-top:12px">Open the event</a></div>`;
+  return `<p class="back"><a href="#event-${e.id}">Event page</a> · <a href="#plan">My plan</a></p>
+  <section class="ticket"><div class="tk-top" style="${evHues(e)}"><small>RevelUp ticket</small><h2>${esc(e.title)}</h2><p>${fmtDate(e.date)} · ${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""}</p><p>${esc(e.venue)}${e.suburb?", "+esc(e.suburb):""}</p></div>
+  <div class="tk-body"><div class="qr" role="img" aria-label="QR code for ticket ${esc(t.code)}">${qrSvg(t.code)}</div><p class="code">${esc(t.code)}</p>${t.checked_in_at?`<p><span class="badge ok">Checked in</span></p>`:`<p class="muted small">Show this at the door.</p>`}
+  <div class="facts"><div class="fact"><small>Name</small><b>${esc(myName()||"You")}</b></div><div class="fact"><small>People</small><b>${t.guests?`You + ${t.guests} guest${t.guests>1?"s":""}`:"Just you"}</b></div>${(t.food||[]).length||t.food_note?`<div class="fact"><small>Food needs</small><b>${esc((t.food||[]).map(foodName).join(", ")||"Note")}</b>${esc(t.food_note||"")}</div>`:""}<div class="fact"><small>Price</small><b>${t.amount_cents?money(t.amount_cents/100):"Free"}</b></div></div></div></section>
+  <div class="row" style="margin-top:14px"><button class="btn" data-act="cal" data-id="${e.id}">Add to calendar</button>${mapsLink(e)?`<a class="btn" href="${mapsLink(e)}" target="_blank" rel="noopener">Directions</a>`:""}${t.checked_in_at?"":`<button class="btn" data-act="ticket-dlg" data-id="${e.id}">Change</button>`}</div>
+  <p class="muted small" style="margin-top:10px">Tip: take a screenshot so you have your ticket even without internet.</p>`;
+}
+function ticketDlg(e,mine){
+  const g=mine?mine.guests:0,food=mine?mine.food||[]:[];const gOpts=[];for(let i=0;i<=(e.max_guests||0);i++)gOpts.push([String(i),i===0?"Just me":`Me + ${i} guest${i>1?"s":""}`]);
+  openDlg(`<form id="ticketForm" data-id="${e.id}" novalidate style="display:flex;flex-direction:column;gap:12px">${dlgHead(mine?"Change your ticket":(e.price>0?"Get a ticket":"Get your free ticket"))}<p class="muted small">${esc(e.title)} · ${fmtDate(e.date)} · ${fmtTime(e.start)}</p>
+  ${myName()?"":`<label class="f">Your name<input name="myname" maxlength="60" autocomplete="name" placeholder="So the host knows who's coming"></label>`}
+  ${e.max_guests?`<label class="f">Who's coming<select name="guests">${optsKV(gOpts,String(g))}</select></label>`:""}
+  ${e.ask_food?`<div class="foods"><b>Food needs (optional)</b><div class="foodgrid">${FOODS.map(f=>`<label class="check"><input type="checkbox" name="food" value="${f[0]}"${food.includes(f[0])?" checked":""}><span>${f[1]}</span></label>`).join("")}</div></div><label class="f">Anything else the host should know (optional)<input name="note" maxlength="200" value="${esc(mine?mine.food_note||"":"")}" placeholder="e.g. allergic to sesame"></label><p class="muted small">Only the host sees your food needs.</p>`:""}
+  <div class="row"><button class="btn primary" type="submit" id="ticketBtn">${mine?"Save changes":"Get ticket"}</button>${mine?`<button class="btn ghost" type="button" data-act="ticket-cancel" data-id="${e.id}">Cancel my ticket</button>`:""}</div></form>`);
+}
+let SCAN=null;
+function stopScan(){if(SCAN){clearTimeout(SCAN.t);try{SCAN.stream.getTracks().forEach(x=>x.stop());}catch(x){}SCAN=null;}}
+async function startScan(id){
+  stopScan();const v=document.getElementById("scanVideo");if(!v)return;
+  try{const det=new BarcodeDetector({formats:["qr_code"]});const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+    if(route()!=="checkin-"+id){stream.getTracks().forEach(x=>x.stop());return;}
+    v.srcObject=stream;await v.play();SCAN={stream,busy:false,last:"",at:0,t:0};
+    const tick=async()=>{if(!SCAN)return;if(!document.getElementById("scanVideo")){stopScan();return;}
+      if(!SCAN.busy&&v.readyState>=2){try{const r=await det.detect(v);const code=r[0]&&r[0].rawValue;if(code&&SCAN&&!(code===SCAN.last&&Date.now()-SCAN.at<4000)){SCAN.last=code;SCAN.at=Date.now();SCAN.busy=true;await doCheckin(id,code);if(SCAN)SCAN.busy=false;}}catch(x){}}
+      if(SCAN)SCAN.t=setTimeout(tick,250);};
+    tick();
+  }catch(err){const m=document.getElementById("scanMsg");if(m)m.textContent="The camera isn't available ("+(err.name==="NotAllowedError"?"permission was refused":(err.message||"blocked"))+"). Type the ticket number below instead.";}
+}
+async function doCheckin(id,code){
+  const box=document.getElementById("ciResult");if(!box)return;
+  try{const r=await api.checkIn(id,code);const who=`${esc(r.name||"Guest")}${r.guests?` + ${r.guests} guest${r.guests>1?"s":""}`:""}`;
+    box.innerHTML=r.already?`<section class="ci warn"><b>Already checked in</b><p>${who} came in at ${new Date(r.checked_in_at).toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit"})}.</p><p class="small">${esc(r.code)}</p></section>`:`<section class="ci good"><b>Welcome!</b><p>${who}${(r.food||[]).length?" · "+esc(r.food.map(foodName).join(", ")):""}</p><p class="small">${esc(r.code)}</p></section>`;
+    try{navigator.vibrate&&navigator.vibrate(r.already?[80,60,80]:120);}catch(x){}
+    try{const act=(await api.listTickets(id)).filter(t=>t.status==="active");const c=document.getElementById("ciCount");if(c)c.textContent=`${act.filter(t=>t.checked_in_at).reduce((n,t)=>n+1+(t.guests||0),0)} of ${act.reduce((n,t)=>n+1+(t.guests||0),0)}`;}catch(x){}
+  }catch(err){box.innerHTML=`<section class="ci bad"><b>Not valid</b><p>${esc(err.message||err)}</p></section>`;try{navigator.vibrate&&navigator.vibrate([200,100,200]);}catch(x){}}
+}
+async function vCheckin(id){
+  const dt=await api.getEvent(id);if(!dt||!canManage(dt.ev))return `<div class="empty">Only the host can check people in.</div>`;
+  S.detail=dt;const e=dt.ev;const act=(await api.listTickets(id)).filter(t=>t.status==="active");
+  const inP=act.filter(t=>t.checked_in_at).reduce((n,t)=>n+1+(t.guests||0),0),allP=act.reduce((n,t)=>n+1+(t.guests||0),0);
+  const cam=("BarcodeDetector" in window)&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  if(cam)setTimeout(()=>{if(route()==="checkin-"+id)startScan(id);},60);
+  return `<p class="back"><a href="#manage-${e.id}">Manage</a> · <a href="#event-${e.id}">Event page</a></p><div class="head"><h2>Check in</h2><p>${esc(e.title)} · <strong id="ciCount">${inP} of ${allP}</strong> people arrived</p></div>
+  ${cam?`<section class="panel"><div class="scan"><video id="scanVideo" playsinline muted></video></div><p class="muted small" id="scanMsg">Point the camera at the QR code on the ticket. Allow the camera if your phone asks.</p></section>`:`<p class="notice">This browser can't scan QR codes. Type the ticket number instead (it's under the QR code). On Android, Chrome can scan.</p>`}
+  <div id="ciResult" aria-live="polite"></div>
+  <form class="panel" id="checkinForm" data-id="${e.id}" novalidate><label class="f">Or type the ticket number<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RU-ABC234"></label><div class="row"><button class="btn primary" type="submit">Check in</button></div></form>`;
 }
 function vCreate(){
   if(!canCreate())return `<div class="empty">Only organisers and community hosts can create events. Ask the admin or your community host.</div>`;
@@ -378,7 +489,9 @@ async function vPlan(){
   if(!signedIn())return `<div class="empty">Sign in to see the events you're going to. <a class="btn primary" href="#signin" style="margin-top:12px">Sign in</a></div>`;
   S.events=await api.listEvents();S.plans=await api.myPlans();
   const going=S.events.filter(e=>e.my==="going"&&!isHost(e)),hosting=S.events.filter(e=>isHost(e)),inter=S.events.filter(e=>e.my==="interested");
-  let h=`<div class="head"><h2>My plan</h2><p>Your events, when to leave home, and what to bring.</p></div>`;
+  let h=`<div class="head"><h2>My plan</h2><p>Your events, tickets, when to leave home, and what to bring.</p></div>`;
+  const tix=(await api.myTickets()).filter(t=>t.events.date>=todayStr()).sort((a,b)=>a.events.date<b.events.date?-1:1);
+  if(tix.length)h+=`<section class="sec"><div class="sechead"><h3>My tickets (${tix.length})</h3></div><div class="list">${tix.map(t=>`<a class="who tkrow" href="#ticket-${t.event_id}"><span><strong>${esc(t.events.title)}</strong><br><span class="muted small">${fmtDate(t.events.date)} · ${fmtTime(String(t.events.start_time||"").slice(0,5))} · ${esc(t.code)}</span></span><span class="btn small">Show ticket</span></a>`).join("")}</div></section>`;
   if(hosting.length)h+=`<section class="sec"><div class="sechead"><h3>Hosting (${hosting.length})</h3></div><div class="grid">${hosting.map(e=>eventCard(e,S.plans[e.id])).join("")}</div></section>`;
   h+=`<section class="sec"><div class="sechead"><h3>Going (${going.length})</h3></div>${going.length?`<div class="grid">${going.map(e=>eventCard(e,S.plans[e.id])).join("")}</div>`:`<div class="empty">Tap "I'm going" on an event and it appears here with a trip planner.</div>`}</section>`;
   if(inter.length)h+=`<section class="sec"><div class="sechead"><h3>Interested (${inter.length})</h3></div><div class="strip">${inter.map(miniEvent).join("")}</div></section>`;
@@ -468,7 +581,7 @@ async function joinWith(code){
 const NAV=[["events","Events","events"],["watch","Watch","watch"],["plan","My plan","plan"],["menu","Menu","menu"]];
 function withTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);}
 function route(){const h=(location.hash||"").replace(/^#/,"");return h||"events";}
-function activeTab(r){if(/^album-/.test(r))return "watch";if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin","communities"].includes(r)||/^(community|join)-/.test(r))return "menu";return r;}
+function activeTab(r){if(/^album-/.test(r))return "watch";if(/^(ticket|checkin)-/.test(r))return "plan";if(/^e-/.test(r))return "events";if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin","communities"].includes(r)||/^(community|join)-/.test(r))return "menu";return r;}
 function renderNav(r){
   const a=activeTab(r);
   document.getElementById("orgname").textContent=signedIn()&&S.comms.length===1?S.comms[0].name:(CFG.city||"");
@@ -485,6 +598,8 @@ async function render(){
   if(signedIn()&&api.hasComms){try{S.comms=await withTimeout(api.myCommunities(),8000);}catch(e){S.comms=S.comms||[];}}else S.comms=[];
   if(my!==seq)return;
   const pend=PENDING.get();
+  const pl=PENDING_LINK.get();if(signedIn()&&pl&&!r.startsWith("e-")){PENDING_LINK.set("");location.hash="#e-"+pl;return;}
+  if(!r.startsWith("checkin-"))stopScan();
   if(signedIn()&&pend&&api.hasComms&&!r.startsWith("join-")){try{const j=await joinWith(pend);toast(`Welcome to ${j.name}! Their events are now in your list.`);}catch(e){PENDING.set("");toast(e.message);}}
   renderNav(r);
   if(!r.startsWith("event-"))api.unsubscribe();
@@ -495,7 +610,7 @@ async function render(){
     if(r==="watch")h=await vWatch();else if(r==="plan")h=await vPlan();else if(r==="menu")h=await vMenu();else if(r==="admin")h=await vAdmin();
     else if(r==="create")h=vCreate();else if(r==="signin")h=vSignin();else if(r==="privacy")h=vPrivacy();else if(r==="past")h=await vPast();else if(r==="communities")h=await vCommunities();
     else if(r.startsWith("community-"))h=await vCommunity(r.slice(10));else if(r.startsWith("album-"))h=await vAlbum(r.slice(6));else if(r.startsWith("join-"))h=vJoin(r.slice(5));
-    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));
+    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("e-"))h=await vInvite(r.slice(2));else if(r.startsWith("ticket-"))h=await vTicket(r.slice(7));else if(r.startsWith("checkin-"))h=await vCheckin(r.slice(8));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));
     else h=await vEvents();
     clearTimeout(slow);if(my!==seq)return;app.innerHTML=h;
   }catch(err){clearTimeout(slow);if(my!==seq)return;app.innerHTML=`<div class="empty">Something went wrong: ${esc(err.message||err)}<br><br><a class="btn" href="#events">Back to events</a></div>`;}
@@ -528,7 +643,17 @@ document.addEventListener("click",e=>{
   else if(a==="new-code"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again: the old code stops working";return;}run(async()=>{await api.newInviteCode(id);await render();},"New code made. The old one no longer works.");}
   else if(a==="leave-comm"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to leave";return;}run(async()=>{await api.leaveCommunity(id);S.filter="";go("communities");},"You left the community.");}
   else if(a==="theme"){PREFS.theme=id;savePrefs();applyTheme();render();}
-  else if(a==="copy-link"){copyText(location.href.split("#")[0]+"#event-"+id,"Link copied. Send it to anyone you want there.");}
+  else if(a==="copy-link"){const e0=(S.detail&&S.detail.ev.id===id)?S.detail.ev:(S.events||[]).find(x=>x.id===id);
+    if(e0&&e0.vis==="link"){if(!S.invite||S.invite.id!==id){toast("This event is invite only. Ask the host to send the link to your friend.");return;}const url=inviteUrl(id,S.invite.tok),text=inviteText(e0);
+      if(navigator.share){navigator.share({title:e0.title,text,url}).catch(()=>{});}else copyText(text+" "+url,"Invite link copied. Paste it in WhatsApp or a message.");return;}
+    copyText(location.href.split("#")[0]+"#event-"+id,"Link copied. Send it to anyone you want there.");}
+  else if(a==="new-link"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again: the old link stops working for new people";return;}run(async()=>{S.invite={id,tok:await api.eventLink(id,true)};await render();},"New invite link made. People who already opened the old one keep access.");}
+  else if(a==="ticket-dlg"){if(!signedIn()){go("signin");return;}const e0=S.detail&&S.detail.ev;if(e0)ticketDlg(e0,S.myTicket);}
+  else if(a==="ticket-cancel"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to cancel your ticket";return;}run(async()=>{await api.cancelTicket(id);closeDlg();go("event-"+id);},"Ticket cancelled. Your place is free for someone else.");}
+  else if(a==="cal"){const e0=S.detail&&S.detail.ev;if(!e0)return;openDlg(`${dlgHead("Add to calendar")}<p class="muted small">${esc(e0.title)} · ${fmtDate(e0.date)} · ${fmtTime(e0.start)}</p><div class="row"><a class="btn primary" href="${esc(gcalLink(e0))}" target="_blank" rel="noopener">Google Calendar</a><button class="btn" data-act="ics" data-id="${e0.id}">Apple or Outlook</button></div><p class="muted small">On Android, choose Google Calendar.</p>`);}
+  else if(a==="ics"){const e0=S.detail&&S.detail.ev;if(e0)icsDownload(e0);}
+  else if(a==="checkin-do"||a==="checkin-undo"){run(async()=>{await api.checkIn(id,b.dataset.code,a==="checkin-undo");await render();},a==="checkin-do"?"Checked in.":"Check-in undone.");}
+  else if(a==="copy-tix"){const act=(S.tix||[]).filter(t=>t.status==="active");const fc={};act.forEach(t=>(t.food||[]).forEach(f=>{fc[f]=(fc[f]||0)+1;}));const lines=act.map(t=>`${t.name||"Someone"}${t.guests?" + "+t.guests:""}${(t.food||[]).length?" ("+t.food.map(foodName).join(", ")+")":""}${t.food_note?" - "+t.food_note:""}`);const total=act.reduce((n,t)=>n+1+(t.guests||0),0);copyText(lines.join("\n")+`\n\nTotal people: ${total}`+(Object.keys(fc).length?"\nFood: "+Object.keys(fc).map(f=>foodName(f)+" "+fc[f]).join(", "):""),"Guest list copied.");}
   else if(a==="copy-list"){const dt=S.detail;if(dt)copyText(dt.ev.going.map(u=>u.name||"Someone").join("\n"),"Names copied.");}
   else if(a==="view-media"){viewMedia(id);}
   else if(a==="report"){reportDlg(b.dataset.kind,id);}
@@ -568,12 +693,15 @@ document.addEventListener("submit",e=>{
   else if(f.id==="postForm"||f.id==="announceForm"){if(!d("text"))return;if(!myName()){toast("Add your name in Menu first so people know who posted.");return;}run(async()=>{await api.addPost(f.dataset.id,d("text"));await render();},"Posted");}
   else if(f.id==="travelForm"){run(async()=>{const plan=S.plan||defaultPlan();plan.travel_from=d("travel_from");plan.mode=d("mode")||"drive";plan.minutes=Number(d("minutes"))||0;await api.savePlan(f.dataset.id,plan);await render();},"Travel saved");}
   else if(f.id==="taskForm"){if(!d("t"))return;run(async()=>{const plan=S.plan||defaultPlan();plan.tasks.push({t:d("t"),done:false});await api.savePlan(f.dataset.id,plan);await render();});}
+  else if(f.id==="ticketForm"){const nm=d("myname");if(f.elements.myname&&!nm){toast("Please add your name so the host knows who's coming.");return;}const food=[...f.querySelectorAll('input[name="food"]:checked')].map(x=>x.value);const guests=Number(d("guests"))||0;const btn=document.getElementById("ticketBtn");const label=btn?btn.textContent:"";if(btn){btn.disabled=true;btn.textContent="One moment…";}
+    run(async()=>{if(nm)await api.saveProfile({name:nm});await api.getTicket(f.dataset.id,guests,food,d("note"));closeDlg();go("ticket-"+f.dataset.id);},"Your ticket is ready.").then(()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}});}
+  else if(f.id==="checkinForm"){const code=d("code");if(!code)return;doCheckin(f.dataset.id,code);f.reset();}
   else if(f.id==="runForm"){if(!d("t")||!d("what")){toast("Add a time and what happens.");return;}run(async()=>{await api.addRun(f.dataset.id,{t:d("t"),what:d("what"),who:d("who")});await render();});}
   else if(f.id==="albumUpload"){if(!f.elements.ok.checked){toast("Please tick the box about consent.");return;}const job=S.toUpload;if(!job)return;const btn=document.getElementById("albumUpBtn");btn.disabled=true;
     run(async()=>{let done=0;for(const file of job.files){btn.textContent=`Uploading ${done+1} of ${job.files.length}…`;const f2=file.type.indexOf("image/")===0?await shrinkImage(file,2000):file;await api.uploadMedia(job.eventId,f2,"");done++;}S.toUpload=null;closeDlg();await render();},`Uploaded ${job.files.length} file${job.files.length>1?"s":""}. They show once the host or admin approves them.`).then(()=>{btn.disabled=false;});}
   else if(f.id==="mediaForm"){const file=f.elements.file&&f.elements.file.files&&f.elements.file.files[0];if(!file){toast("Choose a photo or clip first.");return;}if(!checked("ok")){toast("Please tick the box about consent.");return;}if(file.size>100*1024*1024){toast("That file is over 100 MB. Trim the clip and try again.");return;}const btn=document.getElementById("mediaBtn");if(btn){btn.disabled=true;btn.textContent="Uploading…";}run(async()=>{await api.uploadMedia(f.dataset.id,file,d("caption"));await render();},"Uploaded. It shows once the host or admin approves it.").then(()=>{if(btn){btn.disabled=false;btn.textContent="Upload for review";}});}
-  else if(f.id==="createForm"){const p=readEventForm(f);if(!p.title||!p.cat||!p.date||!p.start||!p.venue){fail("createErr","Please fill in the name, type, date, start time and venue.");return;}if(!checked("ok")){fail("createErr","Please tick the box to confirm.");return;}if(!p.community_id&&!isOrganiser()){fail("createErr","Choose the community this event is for.");return;}p.status=(p.cat==="other"&&p.vis==="public"&&!isAdmin())?"pending":"live";const coverFile=f.elements.cover&&f.elements.cover.files&&f.elements.cover.files[0];run(async()=>{const id=await api.createEvent(p);if(coverFile){try{await api.setEventCover(id,await api.uploadImage(await shrinkImage(coverFile),"flyer"));}catch(err){toast("Event created, but the flyer didn't upload: "+err.message);}}go("manage-"+id);},p.status==="pending"?"Created. It will show once the admin approves it.":"Your event is live. Share the link.");}
-  else if(f.id==="editForm"){const p=readEventForm(f);if(!p.title||!p.date||!p.start||!p.venue){fail("editErr","Name, date, start time and venue are required.");return;}const coverFile=f.elements.cover&&f.elements.cover.files&&f.elements.cover.files[0];const noCover=f.elements.nocover&&f.elements.nocover.checked;run(async()=>{await api.updateEvent(f.dataset.id,p);if(coverFile)await api.setEventCover(f.dataset.id,await api.uploadImage(await shrinkImage(coverFile),"flyer"));else if(noCover)await api.setEventCover(f.dataset.id,"");await render();},"Details saved");}
+  else if(f.id==="createForm"){const p=readEventForm(f);if(!p.title||!p.cat||!p.date||!p.start||!p.venue){fail("createErr","Please fill in the name, type, date, start time and venue.");return;}if(!checked("ok")){fail("createErr","Please tick the box to confirm.");return;}if(!p.community_id&&!isOrganiser()){fail("createErr","Choose the community this event is for.");return;}if(p.tickets_on&&p.price>0){fail("createErr","Paid tickets are coming soon. For now set the price to 0, or untick \"Use tickets\".");return;}p.status=(p.cat==="other"&&p.vis==="public"&&!isAdmin())?"pending":"live";const coverFile=f.elements.cover&&f.elements.cover.files&&f.elements.cover.files[0];run(async()=>{const id=await api.createEvent(p);if(coverFile){try{await api.setEventCover(id,await api.uploadImage(await shrinkImage(coverFile),"flyer"));}catch(err){toast("Event created, but the flyer didn't upload: "+err.message);}}go("manage-"+id);},p.status==="pending"?"Created. It will show once the admin approves it.":"Your event is live. Share the link.");}
+  else if(f.id==="editForm"){const p=readEventForm(f);if(!p.title||!p.date||!p.start||!p.venue){fail("editErr","Name, date, start time and venue are required.");return;}if(p.tickets_on&&p.price>0){fail("editErr","Paid tickets are coming soon. For now set the price to 0, or untick \"Use tickets\".");return;}const coverFile=f.elements.cover&&f.elements.cover.files&&f.elements.cover.files[0];const noCover=f.elements.nocover&&f.elements.nocover.checked;run(async()=>{await api.updateEvent(f.dataset.id,p);if(coverFile)await api.setEventCover(f.dataset.id,await api.uploadImage(await shrinkImage(coverFile),"flyer"));else if(noCover)await api.setEventCover(f.dataset.id,"");await render();},"Details saved");}
   else if(f.id==="joinForm"){const code=d("code").toUpperCase();if(code.length<4){fail("joinErr","Type the invite code your host gave you.");return;}run(async()=>{try{const j=await joinWith(code);go("community-"+j.id);toast(`Welcome to ${j.name}!`);}catch(err){fail("joinErr",err.message);}});}
   else if(f.id==="commForm"){if(!d("name")){toast("Give the community a name.");return;}run(async()=>{const c=await api.createCommunity(d("name"),d("description"));S.comms=await api.myCommunities();go("community-"+c.id);},"Community created. Share the invite code.");}
   else if(f.id==="hostForm"){const email=d("email");if(!email)return;run(async()=>{const msg=await api.setCommunityHost(f.dataset.id,email);f.reset();await render();toast(msg||"Done");});}

@@ -255,3 +255,31 @@ footer{color:var(--muted);font-size:.84rem;padding:0 0 24px}
 .peek .pk.vid{background:#0A0A0A}
 .flyer.small img{max-height:38vh}
 .sec .sechead h3{margin:18px 0 8px}
+
+/* ---------- tickets ---------- */
+.tixset{display:flex;flex-direction:column;gap:10px;border:1px dashed var(--line);border-radius:12px;padding:12px}
+.foods{display:flex;flex-direction:column;gap:8px}
+.foodgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.linkbox{width:100%;font:inherit;font-size:.85rem;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.ticket{max-width:420px;margin:0 auto;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow)}
+.tk-top{background:#0A0A0A;color:#fff;padding:18px 18px 16px;border-bottom:3px solid var(--brand)}
+.tk-top small{color:#ff6b6b;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:.72rem}
+.tk-top h2{margin:6px 0 6px;color:#fff;font-size:1.35rem}
+.tk-top p{margin:2px 0;color:#d6d6d6;font-size:.92rem}
+.tk-body{padding:18px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;border-top:2px dashed var(--line)}
+.qr{width:min(260px,72vw);background:#fff;padding:8px;border-radius:12px}
+.qr svg{display:block;width:100%;height:auto}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.35rem;font-weight:700;letter-spacing:.08em;margin:2px 0}
+.tk-body .facts{width:100%;text-align:left}
+.tkrow{display:flex;justify-content:space-between;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.notes{margin:0;padding-left:18px;color:var(--muted);font-size:.9rem;line-height:1.6}
+.scan{position:relative;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:1;max-width:420px;width:100%;margin:0 auto}
+.scan video{width:100%;height:100%;object-fit:cover;display:block}
+.scan::after{content:"";position:absolute;inset:18%;border:3px solid rgba(255,255,255,.85);border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
+.ci{border-radius:var(--r);padding:16px;margin-bottom:16px;color:#fff}
+.ci b{font-size:1.4rem;font-family:Poppins,Inter,sans-serif}
+.ci p{margin:4px 0 0}
+.ci.good{background:#1E7F4F}
+.ci.warn{background:#A35F00}
+.ci.bad{background:#B3261E}
+.invite h2{margin:4px 0}

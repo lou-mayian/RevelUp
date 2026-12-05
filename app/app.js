@@ -234,7 +234,6 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async myTickets(){if(!S.user||!HAS_TICKETS)return [];const {data}=await sb.from("tickets").select("*, events(id,title,date,start_time,venue)").eq("user_id",S.user.id).eq("status","active");return (data||[]).filter(t=>t.events);},
     async ticketStats(id){if(!S.user||!HAS_TICKETS)return null;const {data,error}=await sb.rpc("ticket_stats",{ev:id});if(error)return null;return (data&&data[0])||null;},
     async getTicket(id,guests,food,note){const {data,error}=await sb.rpc("get_ticket",{ev:id,n_guests:guests,food_list:food,note:note||""});if(error)fail(error);
-      try{sb.functions.invoke("ticket-email",{body:{type:"ticket",event_id:id}}).then(r=>{if(r&&r.error)console.warn("ticket email",r.error);}).catch(()=>{});}catch(x){}
       return data;},
     async cancelTicket(id){const {error}=await sb.rpc("cancel_ticket",{ev:id});if(error)fail(error);},
     async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},

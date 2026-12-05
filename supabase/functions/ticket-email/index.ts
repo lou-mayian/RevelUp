@@ -1,9 +1,10 @@
 // RevelUp ticket emails
+//  POST {type:"pending"}           (database trigger / scheduler) -> emails new or changed tickets once
 //  POST {type:"ticket", event_id}  (signed-in user)  -> emails that user's ticket for the event
 //  POST {type:"reminders"}         (daily scheduler) -> emails tomorrow's ticket holders once
 // Secrets: RESEND_API_KEY (added by Lou in Supabase). SUPABASE_URL, SUPABASE_ANON_KEY and
 // SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically.
-import { createClient } from "npm:@supabase/supabase-js@2.76.0";
+import { createClient } from "jsr:@supabase/supabase-js@2";
 import QRCode from "npm:qrcode@1.5.4";
 
 const APP = "https://getrevelup.com";
@@ -126,6 +127,31 @@ Deno.serve(async (req) => {
       console.error(err);
       return json({ error: String((err as Error).message || err) }, 500);
     }
+  }
+
+  if (body.type === "pending") {
+    // tickets the database marked as "needs an email" (new or changed). Each one is claimed
+    // first, so it is only ever sent once even if this runs twice at the same time.
+    const { data: list } = await admin.from("tickets").select("id").eq("email_pending", true).eq("status", "active").limit(50);
+    let sent = 0, failed = 0;
+    for (const row of list || []) {
+      const { data: t } = await admin.from("tickets").update({ email_pending: false })
+        .eq("id", row.id).eq("email_pending", true).select(tkCols + ",event_id").maybeSingle();
+      if (!t) continue;
+      const { data: e } = await admin.from("events").select(evCols).eq("id", t.event_id).single();
+      const { data: p } = await admin.from("profiles").select("name").eq("id", t.user_id).maybeSingle();
+      const { data: au } = await admin.auth.admin.getUserById(t.user_id);
+      const email = au?.user?.email;
+      if (!e || !email) continue;
+      try {
+        await send(e as Ev, t as Tk, email, p?.name || "", false);
+        await admin.from("tickets").update({ emailed_at: new Date().toISOString() }).eq("id", t.id);
+        sent++;
+      } catch (err) {
+        console.error(err); failed++;
+      }
+    }
+    return json({ ok: true, sent, failed });
   }
 
   if (body.type === "reminders") {

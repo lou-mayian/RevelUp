@@ -322,9 +322,9 @@ async function vEvents(){
   const mine=S.events.filter(e=>e.my==="going"||isHost(e));
   if(mine.length){const e=mine[0],lb=leaveBy(e,S.plans[e.id]);h+=`<section class="card next" style="margin-bottom:22px"><div class="body"><small>Your next event · ${countdown(e.date)}</small><h3>${esc(e.title)}</h3><p>${fmtDate(e.date)} · ${fmtTime(e.start)} · ${esc(e.venue)}</p><p>${lb?`Leave home by <strong>${fmtTime(lb)}</strong>`:"Add your travel time to get a leave-home reminder"}</p><div class="row" style="margin-top:6px"><a class="btn small" href="#event-${e.id}">Open</a></div></div></section>`;}
   if(S.filter&&!S.comms.some(c=>c.id===S.filter))S.filter="";
-  const list=S.events.filter(e=>(e.status==="live"||canManage(e))&&(!S.filter||e.community_id===S.filter));
+  const list=S.events.filter(e=>(e.status==="live"||canManage(e))); // no community filter on the events page
   h+=`<div class="head"><div class="row between"><h2>Upcoming events</h2>${canCreate()?`<a class="btn primary small" href="#create">${icon("plus")}Create</a>`:""}</div><p>Events in ${esc(CFG.city||"Sydney")} and your communities. Tap "I'm going" and the event lands in My plan with a trip planner.</p></div>`;
-  if(signedIn()&&api.hasComms)h+=`<div class="chips"><button class="chip" aria-pressed="${!S.filter}" data-act="filter" data-id="">All events</button>${S.comms.map(c=>`<button class="chip" aria-pressed="${S.filter===c.id}" data-act="filter" data-id="${c.id}">${esc(c.name)}</button>`).join("")}<a class="chip" href="#communities" style="text-decoration:none;color:inherit">${S.comms.length?"+ Join another":"+ Join a community"}</a></div>`;
+  if(false)h+=`<div class="chips"><button class="chip" aria-pressed="${!S.filter}" data-act="filter" data-id="">All events</button>${S.comms.map(c=>`<button class="chip" aria-pressed="${S.filter===c.id}" data-act="filter" data-id="${c.id}">${esc(c.name)}</button>`).join("")}<a class="chip" href="#communities" style="text-decoration:none;color:inherit">${S.comms.length?"+ Join another":"+ Join a community"}</a></div>`;
   h+=list.length?`<div class="grid">${list.map(e=>eventCard(e,S.plans[e.id])).join("")}</div>`:`<div class="empty">No upcoming events yet.${canCreate()?` <a href="#create">Create the first one</a>.`:signedIn()&&!S.comms.length?` Got an invite code from your community? <a href="#communities">Join it here</a>.`:""}</div>`;
   h+=`<p class="small" style="margin-top:18px"><a href="#past">Past events and photos</a></p>`;
   return h;
@@ -584,7 +584,7 @@ function route(){const h=(location.hash||"").replace(/^#/,"");return h||"events"
 function activeTab(r){if(/^album-/.test(r))return "watch";if(/^(ticket|checkin)-/.test(r))return "plan";if(/^e-/.test(r))return "events";if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin","communities"].includes(r)||/^(community|join)-/.test(r))return "menu";return r;}
 function renderNav(r){
   const a=activeTab(r);
-  document.getElementById("orgname").textContent=signedIn()&&S.comms.length===1?S.comms[0].name:(CFG.city||"");
+  document.getElementById("orgname").textContent=CFG.city||"Sydney";
   document.getElementById("desknav").innerHTML=NAV.map(n=>`<a href="#${n[0]}"${a===n[0]?' aria-current="page"':""}>${n[1]}</a>`).join("")+(canCreate()?`<a class="btn primary small" href="#create">${icon("plus")}Create</a>`:"");
   const bb=NAV.map(n=>`<a href="#${n[0]}"${a===n[0]?' aria-current="page"':""}>${icon(n[2])}${n[1]}</a>`);
   if(canCreate())bb.splice(2,0,`<a class="fab" href="#create" aria-label="Create an event"><span class="k">${icon("plus")}</span></a>`);

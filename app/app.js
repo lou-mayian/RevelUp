@@ -38,6 +38,7 @@ const byDate=(a,b)=>(a.date+a.start).localeCompare(b.date+b.start);
 function runSorted(e,rows){const s=mins(e.start);const k=r=>mins(r.t)<s?mins(r.t)+1440:mins(r.t);return rows.slice().sort((a,b)=>k(a)-k(b));}
 const sydNow=()=>new Date().toLocaleString("sv-SE",{timeZone:"Australia/Sydney"}).slice(0,16);
 const hasStarted=e=>sydNow()>=`${e.date} ${(e.start||"00:00").slice(0,5)}`;
+const canCheckin=e=>!!e&&(canManage(e)||e.cohost===true);
 const canAddPhotos=e=>signedIn()&&(hasStarted(e)||canManage(e));
 const photosOpenNote=e=>`<span class="muted small">Photos open when the event starts, ${fmtTime(e.start)} on ${fmtDate(e.date)}.</span>`;
 function mapsLink(e,from){if(e.cat==="online"||e.suburb==="Online"||(!e.address&&!e.venue))return "";const dest=encodeURIComponent(e.address?`${e.address}, ${e.suburb||"Sydney"} NSW, Australia`:`${e.venue}, ${e.suburb||"Sydney"} NSW, Australia`);return `https://www.google.com/maps/dir/?api=1&destination=${dest}${from?"&origin="+encodeURIComponent(from+" NSW, Australia"):""}`;}
@@ -151,6 +152,10 @@ function demoApi(){
     async cancelTicket(id){const t=tickets.find(x=>x.event_id===id&&x.user_id===S.user.id&&!x.checked_in_at);if(t)t.status="cancelled";rsvps=rsvps.filter(r=>!(r.event_id===id&&r.user_id===S.user.id));},
     async listTickets(id){return tickets.filter(t=>t.event_id===id).map(t=>Object.assign({},t,{name:name(t.user_id)}));},
     async checkIn(id,code,undo){const t=tickets.find(x=>x.event_id===id&&x.code===String(code).trim().toUpperCase());if(!t)throw new Error("No ticket with that number for this event");if(t.status!=="active")throw new Error("This ticket was cancelled");const was=t.checked_in_at;t.checked_in_at=undo?null:(t.checked_in_at||new Date().toISOString());return {code:t.code,name:name(t.user_id),guests:t.guests,food:t.food,status:t.status,checked_in_at:t.checked_in_at,already:!!was&&!undo};},
+    async amCohost(id){const e=ev(id);return !!(S.user&&e&&(e.cohosts||[]).includes(S.user.id));},
+    async listCohosts(id){return (ev(id).cohosts||[]).map(u=>({user_id:u,name:name(u),email:u+"@demo"}));},
+    async addCohost(id,email){const u=String(email).split("@")[0];const e=ev(id);e.cohosts=e.cohosts||[];if(!e.cohosts.includes(u))e.cohosts.push(u);if(!access.includes(id+":"+u))access.push(id+":"+u);return name(u)||"them";},
+    async removeCohost(id,u){const e=ev(id);e.cohosts=(e.cohosts||[]).filter(x=>x!==u);},
     async eventLink(id,fresh){const e=ev(id);if(fresh||!e.tok)e.tok=Math.random().toString(36).slice(2,12);return e.tok;},
     async openLink(id,tok){const e=ev(id);if(!e||!S.user||e.tok!==tok)return false;if(!access.includes(id+":"+S.user.id))access.push(id+":"+S.user.id);return true;},
     async eventPreview(id,tok){const e=ev(id);if(!e||(e.vis!=="public"&&e.tok!==tok))return null;return {id:e.id,title:e.title,date:e.date,start_time:e.start,venue:e.venue,suburb:e.suburb,cover_path:e.cover_path||"",host_name:e.host_name||""};},
@@ -238,6 +243,10 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async cancelTicket(id){const {error}=await sb.rpc("cancel_ticket",{ev:id});if(error)fail(error);},
     async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},
     async checkIn(id,code,undo){const {data,error}=await sb.rpc("check_in",{ev:id,ticket_code:code,undo:!!undo});if(error)fail(error);return data&&data[0];},
+    async amCohost(id){if(!S.user||!HAS_TICKETS)return false;const {data}=await sb.from("event_cohosts").select("user_id").eq("event_id",id).eq("user_id",S.user.id).maybeSingle();return !!data;},
+    async listCohosts(id){const {data,error}=await sb.rpc("list_cohosts",{ev:id});if(error)return [];return data||[];},
+    async addCohost(id,email){const {data,error}=await sb.rpc("add_cohost",{ev:id,cohost_email:email});if(error)fail(error);return data;},
+    async removeCohost(id,uid2){const {error}=await sb.rpc("remove_cohost",{ev:id,cohost:uid2});if(error)fail(error);},
     async eventLink(id,fresh){const {data,error}=await sb.rpc("event_link",{ev:id,fresh:!!fresh});if(error)fail(error);return data;},
     async openLink(id,tok){const {data,error}=await sb.rpc("open_event_link",{ev:id,tok});if(error)fail(error);return !!data;},
     async eventPreview(id,tok){const {data,error}=await sb.rpc("event_preview",{ev:id,tok});if(error)return null;return (data&&data[0])||null;},
@@ -350,7 +359,7 @@ async function vEvent(id){
   const d=parseDate(e.date),past=daysUntil(e.date)<0,going=e.my==="going",inter=e.my==="interested";
   const live=dt.media.filter(m=>m.status==="live");S.albumIds=live.map(m=>m.id);const minePending=dt.media.filter(m=>m.status==="pending"&&signedIn()&&m.user_id===S.user.id);
   const tk=e.tickets_on&&api.hasTickets;let mine=null,stats=null;
-  if(tk&&signedIn()){const r2=await Promise.all([api.myTicket(id),api.ticketStats(id)]);mine=r2[0];stats=r2[1];}S.myTicket=mine;
+  if(tk&&signedIn()){const r2=await Promise.all([api.myTicket(id),api.ticketStats(id),canManage(e)?false:api.amCohost(id)]);mine=r2[0];stats=r2[1];e.cohost=r2[2];}S.myTicket=mine;
   const left=stats&&stats.capacity?Math.max(0,stats.capacity-stats.taken):null;
   if(e.vis==="link"&&canManage(e)&&api.hasTickets){try{S.invite={id:e.id,tok:await api.eventLink(e.id)};}catch(x){S.invite=null;}}
   const ticketRow=!signedIn()?`<a class="btn primary" href="#signin">Sign in to get a ticket</a>`:mine?`<a class="btn accent" href="#ticket-${e.id}">Your ticket</a><button class="btn" data-act="ticket-dlg" data-id="${e.id}">Change</button>`:e.price>0?`<button class="btn" disabled>Paid tickets coming soon</button>`:left===0?`<button class="btn" disabled>Sold out</button>`:`<button class="btn primary" data-act="ticket-dlg" data-id="${e.id}">Get free ticket</button>`;
@@ -358,7 +367,7 @@ async function vEvent(id){
   let h=`<p class="back"><a href="#events">Events</a>${signedIn()?` · <a href="#plan">My plan</a>`:""}</p>
   ${e.cover_url?`<figure class="flyer"><img src="${esc(e.cover_url)}" alt="Flyer for ${esc(e.title)}"></figure>`:""}
   <section class="hero-ev" style="${evHues(e)}"><span class="datebadge big"><b>${d.getDate()}</b><small>${MONS[d.getMonth()]}</small></span><div><small>${esc(catName(e))}${visLabel(e)?" · "+esc(visLabel(e)):""}${e.status==="pending"?" · awaiting approval":""}</small><h2>${esc(e.title)}</h2><p>${fmtDate(e.date)} · ${fmtTime(e.start)}${e.end?" to "+fmtTime(e.end):""} · ${esc(e.venue)}${e.suburb?", "+esc(e.suburb):""}</p><p class="count">${countdown(e.date)}</p></div></section>
-  <div class="row" style="margin-bottom:16px">${past?"":tk?ticketRow:rsvpRow}${!past&&(going||mine)?`<button class="btn" data-act="cal" data-id="${e.id}">Add to calendar</button>`:""}${e.vis==="link"&&!canManage(e)?"":`<button class="btn" data-act="copy-link" data-id="${e.id}">${e.vis==="link"?"Share invite":"Share"}</button>`}${e.link?`<a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">${icon("globe")}${e.price?"Tickets":"Website"}</a>`:""}${canManage(e)?`<a class="btn dark" href="#manage-${e.id}">Manage</a>`:""}</div>
+  <div class="row" style="margin-bottom:16px">${past?"":tk?ticketRow:rsvpRow}${!past&&(going||mine)?`<button class="btn" data-act="cal" data-id="${e.id}">Add to calendar</button>`:""}${e.cohost&&!past?`<a class="btn" href="#checkin-${e.id}">Check in at the door</a>`:""}${e.vis==="link"&&!canManage(e)?"":`<button class="btn" data-act="copy-link" data-id="${e.id}">${e.vis==="link"?"Share invite":"Share"}</button>`}${e.link?`<a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">${icon("globe")}${e.price?"Tickets":"Website"}</a>`:""}${canManage(e)?`<a class="btn dark" href="#manage-${e.id}">Manage</a>`:""}</div>
   <div class="cols"><div>
     <section class="panel"><h3>Details</h3><p>${esc(e.description)||"No description yet."}</p><div class="facts">
       <div class="fact"><small>Where</small><b>${esc(e.venue)}</b>${e.address?esc(e.address)+", ":""}${esc(e.suburb)}${mapsLink(e)?` · <a href="${mapsLink(e)}" target="_blank" rel="noopener">Directions</a>`:""}</div>
@@ -392,7 +401,11 @@ async function vManage(id){
     h+=`<section class="panel"><div class="row between"><h3>Tickets</h3><a class="btn small primary" href="#checkin-${e.id}">Check in at the door</a></div><div class="tiles"><div class="tile"><small>Tickets</small><b>${num(act.length)}</b></div><div class="tile"><small>People with guests</small><b>${num(people)}</b></div><div class="tile"><small>Arrived</small><b>${num(arrived)}</b></div>${e.capacity?`<div class="tile"><small>Places left</small><b>${num(Math.max(0,e.capacity-people))}</b></div>`:""}</div>
     ${Object.keys(fc).length?`<p><strong>Food needs:</strong> ${Object.keys(fc).map(f=>`${esc(foodName(f))} ${fc[f]}`).join(" · ")}</p>`:e.ask_food?`<p class="muted small">No food needs yet.</p>`:""}${notes.length?`<ul class="notes">${notes.map(t=>`<li><strong>${esc(t.name||"Someone")}:</strong> ${esc(t.food_note)}</li>`).join("")}</ul>`:""}
     ${act.length?`<div class="list">${act.map(t=>`<div class="item row between"><span><strong>${esc(t.name||"Someone")}</strong>${t.guests?` + ${t.guests} guest${t.guests>1?"s":""}`:""}<br><span class="muted small">${esc(t.code)}${(t.food||[]).length?" · "+esc(t.food.map(foodName).join(", ")):""}</span></span>${t.checked_in_at?`<button class="btn small ghost" data-act="checkin-undo" data-id="${e.id}" data-code="${esc(t.code)}">Arrived · Undo</button>`:`<button class="btn small" data-act="checkin-do" data-id="${e.id}" data-code="${esc(t.code)}">Check in</button>`}</div>`).join("")}</div>`:`<p class="muted small">No tickets yet. Share the invite link.</p>`}
-    <div class="row"><button class="btn small" data-act="copy-tix" data-id="${e.id}">Copy guest list</button></div></section>`;}
+    <div class="row"><button class="btn small" data-act="copy-tix" data-id="${e.id}">Copy guest list</button></div></section>`;
+    const cos=await api.listCohosts(id);
+    h+=`<section class="panel"><h3>Co-hosts</h3><p class="muted small">Co-hosts can see the ticket list and check people in at the door. They can't change the event. They need a RevelUp account first (getting a ticket is enough).</p>
+    ${cos.length?`<div class="list">${cos.map(c=>`<div class="item row between"><span><strong>${esc(c.name||"No name yet")}</strong><br><span class="muted small">${esc(c.email||"")}</span></span><button class="btn small ghost" data-act="cohost-remove" data-id="${e.id}" data-uid="${esc(c.user_id)}">Remove</button></div>`).join("")}</div>`:`<p class="muted small">No co-hosts yet.</p>`}
+    <form class="row" id="cohostForm" data-id="${e.id}" novalidate><input class="linkbox" name="email" type="email" placeholder="Their RevelUp email" autocomplete="off" style="flex:1;min-width:180px"><button class="btn small primary" type="submit">Add co-host</button></form></section>`;}
   h+=`<section class="panel"><h3>RSVP list</h3>${e.going.length?`<div class="list">${e.going.map(u=>personRow(u)).join("")}</div>`:`<p class="muted small">Nobody yet. Share the link.</p>`}${e.interested.length?`<p class="muted small">Interested: ${e.interested.map(u=>esc(u.name||"Someone")).join(", ")}</p>`:""}<div class="row"><button class="btn small" data-act="copy-list" data-id="${e.id}">Copy names</button><button class="btn small" data-act="copy-link" data-id="${e.id}">Copy event link</button></div></section>`;
   h+=`<form class="panel" id="announceForm" data-id="${e.id}" novalidate><h3>Post an announcement</h3><label class="f"><textarea name="text" maxlength="500" placeholder="Everyone going sees this in the discussion" style="min-height:64px"></textarea></label><div class="row"><button class="btn small primary" type="submit">Post</button></div></form>`;
   h+=`<section class="panel"><h3>${icon("clock")} Run sheet</h3><p class="muted small">How the night goes. Residents see it as the programme.</p>${timeline(e,dt.runsheet,true)}<form id="runForm" data-id="${e.id}" class="form" novalidate><label class="f">Time<input name="t" type="time" required></label><label class="f">What happens<input name="what" required maxlength="80" placeholder="e.g. Doors open"></label><label class="f">Who<input name="who" maxlength="40" placeholder="Optional"></label><div class="row" style="align-self:end"><button class="btn small" type="submit">Add</button></div></form></section>`;
@@ -455,12 +468,12 @@ async function doCheckin(id,code){
   }catch(err){box.innerHTML=`<section class="ci bad"><b>Not valid</b><p>${esc(err.message||err)}</p></section>`;try{navigator.vibrate&&navigator.vibrate([200,100,200]);}catch(x){}}
 }
 async function vCheckin(id){
-  const dt=await api.getEvent(id);if(!dt||!canManage(dt.ev))return `<div class="empty">Only the host can check people in.</div>`;
+  const dt=await api.getEvent(id);if(dt&&!canManage(dt.ev))dt.ev.cohost=await api.amCohost(id);if(!dt||!canCheckin(dt.ev))return `<div class="empty">Only the host or a co-host can check people in.</div>`;
   S.detail=dt;const e=dt.ev;const act=(await api.listTickets(id)).filter(t=>t.status==="active");
   const inP=act.filter(t=>t.checked_in_at).reduce((n,t)=>n+1+(t.guests||0),0),allP=act.reduce((n,t)=>n+1+(t.guests||0),0);
   const cam=("BarcodeDetector" in window)&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
   if(cam)setTimeout(()=>{if(route()==="checkin-"+id)startScan(id);},60);
-  return `<p class="back"><a href="#manage-${e.id}">Manage</a> · <a href="#event-${e.id}">Event page</a></p><div class="head"><h2>Check in</h2><p>${esc(e.title)} · <strong id="ciCount">${inP} of ${allP}</strong> people arrived</p></div>
+  return `<p class="back">${canManage(e)?`<a href="#manage-${e.id}">Manage</a> · `:""}<a href="#event-${e.id}">Event page</a></p><div class="head"><h2>Check in</h2><p>${esc(e.title)} · <strong id="ciCount">${inP} of ${allP}</strong> people arrived</p></div>
   ${cam?`<section class="panel"><div class="scan"><video id="scanVideo" playsinline muted></video></div><p class="muted small" id="scanMsg">Point the camera at the QR code on the ticket. Allow the camera if your phone asks.</p></section>`:`<p class="notice">This browser can't scan QR codes. Type the ticket number instead (it's under the QR code). On Android, Chrome can scan.</p>`}
   <div id="ciResult" aria-live="polite"></div>
   <form class="panel" id="checkinForm" data-id="${e.id}" novalidate><label class="f">Or type the ticket number<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RU-ABC234"></label><div class="row"><button class="btn primary" type="submit">Check in</button></div></form>`;
@@ -675,6 +688,7 @@ document.addEventListener("click",e=>{
       b.textContent="Making the zip…";const blob=await zip.generateAsync({type:"blob",compression:"STORE"});saveBlob(blob,`${base}-photos.zip`);
       if(failed)toast(`Saved ${photos.length-failed} photos. ${failed} couldn't be downloaded.`);},`Saved ${photos.length} photos as a zip in your Downloads folder.`).then(()=>{b.disabled=false;b.textContent=lbl;});}
   else if(a==="ics"){const e0=S.detail&&S.detail.ev;if(e0)icsDownload(e0);}
+  else if(a==="cohost-remove"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to remove";return;}run(async()=>{await api.removeCohost(id,b.dataset.uid);await render();},"Co-host removed.");}
   else if(a==="checkin-do"||a==="checkin-undo"){run(async()=>{await api.checkIn(id,b.dataset.code,a==="checkin-undo");await render();},a==="checkin-do"?"Checked in.":"Check-in undone.");}
   else if(a==="copy-tix"){const act=(S.tix||[]).filter(t=>t.status==="active");const fc={};act.forEach(t=>(t.food||[]).forEach(f=>{fc[f]=(fc[f]||0)+1;}));const lines=act.map(t=>`${t.name||"Someone"}${t.guests?" + "+t.guests:""}${(t.food||[]).length?" ("+t.food.map(foodName).join(", ")+")":""}${t.food_note?" - "+t.food_note:""}`);const total=act.reduce((n,t)=>n+1+(t.guests||0),0);copyText(lines.join("\n")+`\n\nTotal people: ${total}`+(Object.keys(fc).length?"\nFood: "+Object.keys(fc).map(f=>foodName(f)+" "+fc[f]).join(", "):""),"Guest list copied.");}
   else if(a==="copy-list"){const dt=S.detail;if(dt)copyText(dt.ev.going.map(u=>u.name||"Someone").join("\n"),"Names copied.");}
@@ -718,6 +732,7 @@ document.addEventListener("submit",e=>{
   else if(f.id==="taskForm"){if(!d("t"))return;run(async()=>{const plan=S.plan||defaultPlan();plan.tasks.push({t:d("t"),done:false});await api.savePlan(f.dataset.id,plan);await render();});}
   else if(f.id==="ticketForm"){const nm=d("myname");if(f.elements.myname&&!nm){toast("Please add your name so the host knows who's coming.");return;}const food=[...f.querySelectorAll('input[name="food"]:checked')].map(x=>x.value);const guests=Number(d("guests"))||0;const btn=document.getElementById("ticketBtn");const label=btn?btn.textContent:"";if(btn){btn.disabled=true;btn.textContent="One moment…";}
     run(async()=>{if(nm)await api.saveProfile({name:nm});await api.getTicket(f.dataset.id,guests,food,d("note"));closeDlg();go("ticket-"+f.dataset.id);},api.demo?"Your ticket is ready.":"Your ticket is ready. We've also emailed it to you.").then(()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}});}
+  else if(f.id==="cohostForm"){const em=d("email");if(!em||!/@/.test(em)){toast("Type their email address.");return;}run(async()=>{const nm=await api.addCohost(f.dataset.id,em);await render();toast(`${nm} is now a co-host. They'll see "Check in at the door" on the event page.`);});}
   else if(f.id==="checkinForm"){const code=d("code");if(!code)return;doCheckin(f.dataset.id,code);f.reset();}
   else if(f.id==="runForm"){if(!d("t")||!d("what")){toast("Add a time and what happens.");return;}run(async()=>{await api.addRun(f.dataset.id,{t:d("t"),what:d("what"),who:d("who")});await render();});}
   else if(f.id==="albumUpload"){if(!f.elements.ok.checked){toast("Please tick the box about consent.");return;}const job=S.toUpload;if(!job)return;const btn=document.getElementById("albumUpBtn");btn.disabled=true;

@@ -286,6 +286,8 @@ function tasksPanel(e,plan){
     <form id="taskForm" data-id="${e.id}" class="row" novalidate><label class="f" style="flex:1;min-width:180px"><input name="t" maxlength="120" placeholder="Add something to bring or do" aria-label="New checklist item"></label><button class="btn small" type="submit">Add</button></form></section>`;
 }
 function commField(e){
+  // organisers' events are their own: no community box (an event already in a community keeps it)
+  if(isOrganiser())return `<input type="hidden" name="community_id" value="${esc(e.community_id||"")}">`;
   const list=isAdmin()?S.comms:hostComms();
   if(!api.hasComms||(!list.length&&!e.community_id))return "";
   const pairs=list.map(c=>[c.id,c.name]);if(e.community_id&&!pairs.some(p=>p[0]===e.community_id))pairs.push([e.community_id,e.community_name||"Current community"]);
@@ -298,7 +300,7 @@ function eventForm(e,isNew){
     <label class="f">Type<select name="cat" required>${optsKV(CATS.map(c=>[c.id,c.name]),e.cat,isNew?"Choose a type":null)}</select></label>
     <label class="f">If "Other", name it<input name="custom" maxlength="40" value="${esc(e.custom)}" placeholder="e.g. Car meet, chess night"></label>
     ${commField(e)}
-    <label class="f">Who can see it<select name="vis">${optsKV([["public","Everyone (listed for all)"]].concat(api.hasTickets||e.vis==="link"?[["link","Only people with the invite link"]]:[],[["private","Members of the community only"]]),e.vis)}</select></label>
+    <label class="f">Who can see it<select name="vis">${optsKV([["public","Everyone (listed for all)"]].concat(api.hasTickets||e.vis==="link"?[["link","Only people with the invite link"]]:[],(e.community_id||!isOrganiser()?[["private","Members of the community only"]]:[])),e.vis)}</select></label>
     <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}" ${isNew?`min="${todayStr()}"`:""}></label>
     <label class="f">Starts<input name="start" type="time" required value="${esc(e.start)}"></label>
     <label class="f">Ends<input name="end" type="time" value="${esc(e.end)}"></label>

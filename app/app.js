@@ -233,7 +233,9 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async myTicket(id){if(!S.user||!HAS_TICKETS)return null;const {data}=await sb.from("tickets").select("*").eq("event_id",id).eq("user_id",S.user.id).eq("status","active").maybeSingle();return data||null;},
     async myTickets(){if(!S.user||!HAS_TICKETS)return [];const {data}=await sb.from("tickets").select("*, events(id,title,date,start_time,venue)").eq("user_id",S.user.id).eq("status","active");return (data||[]).filter(t=>t.events);},
     async ticketStats(id){if(!S.user||!HAS_TICKETS)return null;const {data,error}=await sb.rpc("ticket_stats",{ev:id});if(error)return null;return (data&&data[0])||null;},
-    async getTicket(id,guests,food,note){const {data,error}=await sb.rpc("get_ticket",{ev:id,n_guests:guests,food_list:food,note:note||""});if(error)fail(error);return data;},
+    async getTicket(id,guests,food,note){const {data,error}=await sb.rpc("get_ticket",{ev:id,n_guests:guests,food_list:food,note:note||""});if(error)fail(error);
+      try{sb.functions.invoke("ticket-email",{body:{type:"ticket",event_id:id}}).then(r=>{if(r&&r.error)console.warn("ticket email",r.error);}).catch(()=>{});}catch(x){}
+      return data;},
     async cancelTicket(id){const {error}=await sb.rpc("cancel_ticket",{ev:id});if(error)fail(error);},
     async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},
     async checkIn(id,code,undo){const {data,error}=await sb.rpc("check_in",{ev:id,ticket_code:code,undo:!!undo});if(error)fail(error);return data&&data[0];},
@@ -716,7 +718,7 @@ document.addEventListener("submit",e=>{
   else if(f.id==="travelForm"){run(async()=>{const plan=S.plan||defaultPlan();plan.travel_from=d("travel_from");plan.mode=d("mode")||"drive";plan.minutes=Number(d("minutes"))||0;await api.savePlan(f.dataset.id,plan);await render();},"Travel saved");}
   else if(f.id==="taskForm"){if(!d("t"))return;run(async()=>{const plan=S.plan||defaultPlan();plan.tasks.push({t:d("t"),done:false});await api.savePlan(f.dataset.id,plan);await render();});}
   else if(f.id==="ticketForm"){const nm=d("myname");if(f.elements.myname&&!nm){toast("Please add your name so the host knows who's coming.");return;}const food=[...f.querySelectorAll('input[name="food"]:checked')].map(x=>x.value);const guests=Number(d("guests"))||0;const btn=document.getElementById("ticketBtn");const label=btn?btn.textContent:"";if(btn){btn.disabled=true;btn.textContent="One moment…";}
-    run(async()=>{if(nm)await api.saveProfile({name:nm});await api.getTicket(f.dataset.id,guests,food,d("note"));closeDlg();go("ticket-"+f.dataset.id);},"Your ticket is ready.").then(()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}});}
+    run(async()=>{if(nm)await api.saveProfile({name:nm});await api.getTicket(f.dataset.id,guests,food,d("note"));closeDlg();go("ticket-"+f.dataset.id);},api.demo?"Your ticket is ready.":"Your ticket is ready. We've also emailed it to you.").then(()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}});}
   else if(f.id==="checkinForm"){const code=d("code");if(!code)return;doCheckin(f.dataset.id,code);f.reset();}
   else if(f.id==="runForm"){if(!d("t")||!d("what")){toast("Add a time and what happens.");return;}run(async()=>{await api.addRun(f.dataset.id,{t:d("t"),what:d("what"),who:d("who")});await render();});}
   else if(f.id==="albumUpload"){if(!f.elements.ok.checked){toast("Please tick the box about consent.");return;}const job=S.toUpload;if(!job)return;const btn=document.getElementById("albumUpBtn");btn.disabled=true;

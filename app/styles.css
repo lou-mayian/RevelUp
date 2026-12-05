@@ -283,3 +283,20 @@ footer{color:var(--muted);font-size:.84rem;padding:0 0 24px}
 .ci.warn{background:#A35F00}
 .ci.bad{background:#B3261E}
 .invite h2{margin:4px 0}
+
+/* ---------- points ---------- */
+.pts-head{display:flex;align-items:center;gap:12px}
+.pts-badge{font-size:30px;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--bg);border:2px solid var(--brand)}
+.pts-head b{display:block;font-family:Poppins,Inter,sans-serif;font-size:1.15rem}
+.pts-num{margin-left:auto;text-align:right}
+.pts-num b{font-size:1.6rem;color:var(--brand)}
+.pts-num small{color:var(--muted)}
+.pts-bar{height:10px;border-radius:999px;background:var(--line);overflow:hidden;margin:12px 0 6px}
+.pts-bar span{display:block;height:100%;background:var(--brand);border-radius:999px}
+.pts .how{margin-top:10px}
+.pts .how summary{cursor:pointer;font-weight:600}
+.pts .how ul{margin:8px 0;padding-left:18px;line-height:1.7}
+.pts.compact{margin-bottom:16px}
+.pts-lines{margin-top:6px;border-top:1px solid var(--line)}
+.pts-line{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.95rem}
+.pts-line b{color:var(--brand)}

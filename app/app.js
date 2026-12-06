@@ -47,8 +47,8 @@ function pointsCard(pt,compact){
   <p class="muted small">${nx?`${num(nx[0]-n)} more points to ${nx[2]} ${nx[1]}`:"Top level reached. Legend!"}</p>`;
   if(compact)return `<a class="panel pts compact" href="#menu" style="display:block;text-decoration:none;color:inherit">${head}</a>`;
   return `<section class="panel pts">${head}
-  <div class="pts-lines">${pt.attended?`<div class="pts-line"><span>Events attended: ${pt.attended}</span><b>+${pt.attend_pts}</b></div>`:""}${pt.friends?`<div class="pts-line"><span>Friends who came with you: ${pt.friends}</span><b>+${pt.friend_pts}</b></div>`:""}${pt.hosted_people?`<div class="pts-line"><span>Guests at your events: ${pt.hosted_people}</span><b>+${pt.host_pts}</b></div>`:""}</div>
-  <details class="how"><summary>How to earn points</summary><ul><li><b>+10</b> for each event you attend (when you're scanned in at the door)</li><li><b>+5</b> for each friend who comes with you on your ticket</li><li><b>+3</b> for each guest at an event you host (up to 100 per event)</li></ul><p class="muted small">Levels: 🌱 Newcomer · 🧭 Explorer (30) · ⭐ Regular (100) · 🌟 Star (250) · 🏆 Legend (500). Only you can see your points. Rewards for top levels are coming.</p></details></section>`;
+  <div class="pts-lines">${pt.attended?`<div class="pts-line"><span>Events attended: ${pt.attended}</span><b>+${pt.attend_pts}</b></div>`:""}${pt.friends?`<div class="pts-line"><span>Friends who came with you: ${pt.friends}</span><b>+${pt.friend_pts}</b></div>`:""}${pt.connections?`<div class="pts-line"><span>People you connected with: ${pt.connections}</span><b>+${pt.connect_pts}</b></div>`:""}${pt.hosted_people?`<div class="pts-line"><span>Guests at your events: ${pt.hosted_people}</span><b>+${pt.host_pts}</b></div>`:""}</div>
+  <details class="how"><summary>How to earn points</summary><ul><li><b>+10</b> for each event you attend (when you're scanned in at the door)</li><li><b>+5</b> for each friend who comes with you on your ticket</li><li><b>+5</b> for each person you connect with (scan each other's codes)</li><li><b>+3</b> for each guest at an event you host (up to 100 per event)</li></ul><p class="muted small">Levels: 🌱 Newcomer · 🧭 Explorer (30) · ⭐ Regular (100) · 🌟 Star (250) · 🏆 Legend (500). Only you can see your points. Rewards for top levels are coming.</p></details></section>`;
 }
 const canCheckin=e=>!!e&&(canManage(e)||e.cohost===true);
 const canAddPhotos=e=>signedIn()&&(hasStarted(e)||canManage(e));
@@ -114,7 +114,7 @@ function demoApi(){
   const name=id=>id===(S.user&&S.user.id)?(myName()||"You"):id==="host-zara"?"Zara":(people[id]||{}).name||"Someone";
   const hue=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.hue||200):id==="host-zara"?300:(people[id]||{}).hue||200;
   const sub=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.suburb||""):(people[id]||{}).suburb||"";
-  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[];const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
+  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[],codes={},conns=[],shares={};const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
   const norm=e=>{const rs=rsvps.filter(r=>r.event_id===e.id);const map=r=>({user_id:r.user_id,name:name(r.user_id),hue:hue(r.user_id),suburb:sub(r.user_id),avatar_path:r.user_id===(S.user&&S.user.id)&&S.profile?S.profile.avatar_path||"":""});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;return Object.assign({},e,{cover_url:imgUrl(e.cover_path||""),community_name:commName(e.community_id),going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null});};
   const ev=id=>events.find(e=>e.id===id);
   const evTitle=id=>(ev(id)||{}).title||"";
@@ -164,7 +164,14 @@ function demoApi(){
     async cancelTicket(id){const t=tickets.find(x=>x.event_id===id&&x.user_id===S.user.id&&!x.checked_in_at);if(t)t.status="cancelled";rsvps=rsvps.filter(r=>!(r.event_id===id&&r.user_id===S.user.id));},
     async listTickets(id){return tickets.filter(t=>t.event_id===id).map(t=>Object.assign({},t,{name:name(t.user_id)}));},
     async checkIn(id,code,undo){const t=tickets.find(x=>x.event_id===id&&x.code===String(code).trim().toUpperCase());if(!t)throw new Error("No ticket with that number for this event");if(t.status!=="active")throw new Error("This ticket was cancelled");const was=t.checked_in_at;t.checked_in_at=undo?null:(t.checked_in_at||new Date().toISOString());return {code:t.code,name:name(t.user_id),guests:t.guests,food:t.food,status:t.status,checked_in_at:t.checked_in_at,already:!!was&&!undo};},
-    async myPoints(){if(!S.user)return null;const mine=tickets.filter(t=>t.user_id===S.user.id&&t.status==="active"&&t.checked_in_at);const g=mine.reduce((n,t)=>n+t.guests,0);const hosted={};tickets.filter(t=>t.status==="active"&&t.checked_in_at&&t.user_id!==S.user.id&&(ev(t.event_id)||{}).host_id===S.user.id).forEach(t=>{hosted[t.event_id]=(hosted[t.event_id]||0)+1+t.guests;});const hp=Object.values(hosted).reduce((n,p)=>n+p,0),hpts=Object.values(hosted).reduce((n,p)=>n+Math.min(100,p*3),0);return {attended:mine.length,friends:g,hosted_people:hp,attend_pts:mine.length*10,friend_pts:g*5,host_pts:hpts,total:mine.length*10+g*5+hpts};},
+    async myConnectCode(){codes[S.user.id]=codes[S.user.id]||Math.random().toString(16).slice(2,12).toUpperCase();return codes[S.user.id];},
+    async connectPreview(code){const u=Object.keys(codes).find(k=>codes[k]===String(code).toUpperCase());if(!u)return null;return {user_id:u,name:name(u),avatar_path:null,hue:120,already:conns.some(c=>(c.a===u&&c.b===S.user.id)||(c.b===u&&c.a===S.user.id))};},
+    async connectWith(code,ev,place){const p=await this.connectPreview(code);if(!p)throw new Error("That code has expired. Ask them to open their code again.");if(p.user_id===S.user.id)throw new Error("That's your own code");if(!p.already)conns.push({id:uid("c"),a:S.user.id,b:p.user_id,event_id:ev||null,place:place||"",created_at:new Date().toISOString()});return p.name||"them";},
+    async myConnections(){return conns.filter(c=>c.a===S.user.id||c.b===S.user.id).map(c=>{const o=c.a===S.user.id?c.b:c.a;const e=c.event_id?ev(c.event_id):null;const sh=shares[o]||{};return {id:c.id,other:o,name:name(o),avatar_path:null,hue:120,event_id:c.event_id,event_title:e&&e.title,event_date:e&&e.date,place:c.place,created_at:c.created_at,whatsapp:sh.whatsapp||"",instagram:sh.instagram||"",linkedin:sh.linkedin||""};});},
+    async removeConnection(cid){conns=conns.filter(c=>c.id!==cid);},
+    async myShares(){return shares[S.user.id]||{};},
+    async saveShares(v){shares[S.user.id]=v;},
+    async myPoints(){if(!S.user)return null;const mine=tickets.filter(t=>t.user_id===S.user.id&&t.status==="active"&&t.checked_in_at);const g=mine.reduce((n,t)=>n+t.guests,0);const hosted={};tickets.filter(t=>t.status==="active"&&t.checked_in_at&&t.user_id!==S.user.id&&(ev(t.event_id)||{}).host_id===S.user.id).forEach(t=>{hosted[t.event_id]=(hosted[t.event_id]||0)+1+t.guests;});const hp=Object.values(hosted).reduce((n,p)=>n+p,0),hpts=Object.values(hosted).reduce((n,p)=>n+Math.min(100,p*3),0);const cn=conns.filter(c=>c.a===S.user.id||c.b===S.user.id).length;return {attended:mine.length,friends:g,hosted_people:hp,connections:cn,attend_pts:mine.length*10,friend_pts:g*5,host_pts:hpts,connect_pts:cn*5,total:mine.length*10+g*5+hpts+cn*5};},
     async amCohost(id){const e=ev(id);return !!(S.user&&e&&(e.cohosts||[]).includes(S.user.id));},
     async listCohosts(id){return (ev(id).cohosts||[]).map(u=>({user_id:u,name:name(u),email:u+"@demo"}));},
     async addCohost(id,email){const u=String(email).split("@")[0];const e=ev(id);e.cohosts=e.cohosts||[];if(!e.cohosts.includes(u))e.cohosts.push(u);if(!access.includes(id+":"+u))access.push(id+":"+u);return name(u)||"them";},
@@ -256,6 +263,13 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async cancelTicket(id){const {error}=await sb.rpc("cancel_ticket",{ev:id});if(error)fail(error);},
     async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},
     async checkIn(id,code,undo){const {data,error}=await sb.rpc("check_in",{ev:id,ticket_code:code,undo:!!undo});if(error)fail(error);return data&&data[0];},
+    async myConnectCode(){const {data,error}=await sb.rpc("my_connect_code");if(error)fail(error);return data;},
+    async connectPreview(code){const {data,error}=await sb.rpc("connect_preview",{cd:code});if(error)return null;return (data&&data[0])||null;},
+    async connectWith(code,ev,place){const {data,error}=await sb.rpc("connect_with",{cd:code,ev:ev||null,where_text:place||""});if(error)fail(error);return data;},
+    async myConnections(){if(!S.user)return [];const {data,error}=await sb.rpc("my_connections");if(error)return [];return data||[];},
+    async removeConnection(cid){const {error}=await sb.rpc("remove_connection",{cid});if(error)fail(error);},
+    async myShares(){if(!S.user)return {};const {data}=await sb.from("contact_shares").select("whatsapp,instagram,linkedin").eq("user_id",S.user.id).maybeSingle();return data||{};},
+    async saveShares(v){const {error}=await sb.from("contact_shares").upsert(Object.assign({user_id:S.user.id,updated_at:new Date().toISOString()},v));if(error)fail(error);},
     async myPoints(){if(!S.user||!HAS_TICKETS)return null;const {data,error}=await sb.rpc("my_points");if(error)return null;return (data&&data[0])||null;},
     async amCohost(id){if(!S.user||!HAS_TICKETS)return false;const {data}=await sb.from("event_cohosts").select("user_id").eq("event_id",id).eq("user_id",S.user.id).maybeSingle();return !!data;},
     async listCohosts(id){const {data,error}=await sb.rpc("list_cohosts",{ev:id});if(error)return [];return data||[];},
@@ -377,6 +391,10 @@ async function vEvent(id){
   const left=stats&&stats.capacity?Math.max(0,stats.capacity-stats.taken):null;
   if(e.vis==="link"&&canManage(e)&&api.hasTickets){try{S.invite={id:e.id,tok:await api.eventLink(e.id)};}catch(x){S.invite=null;}}
   const ticketRow=!signedIn()?`<a class="btn primary" href="#signin">Sign in to get a ticket</a>`:mine?`<a class="btn accent" href="#ticket-${e.id}">Your ticket</a><button class="btn" data-act="ticket-dlg" data-id="${e.id}">Change</button>`:e.price>0?`<button class="btn" disabled>Paid tickets coming soon</button>`:left===0?`<button class="btn" disabled>Sold out</button>`:`<button class="btn primary" data-act="ticket-dlg" data-id="${e.id}">Get free ticket</button>`;
+  let metHere="";
+  if(signedIn()&&(mine||e.my==="going"||canManage(e))&&hasStarted(e)){const cs=(await api.myConnections()).filter(c=>c.event_id===e.id);
+    metHere=`<section class="panel"><div class="row between"><h3>People you met here${cs.length?` (${cs.length})`:""}</h3></div>${cs.length?cs.map(personRow).join(""):`<p class="muted small">Met someone? Scan each other's codes to stay connected (+5 points each).</p>`}<div class="row"><button class="btn small primary" data-act="my-code">Show my code</button><a class="btn small" href="#scan">Scan to connect</a></div></section>`;}
+  S.metHere=metHere;
   const rsvpRow=signedIn()?`<button class="btn ${going?"accent":"primary"}" aria-pressed="${going}" data-act="rsvp" data-id="${e.id}" data-status="going">${going?"You're going":"I'm going"}</button><button class="btn" aria-pressed="${inter}" data-act="rsvp" data-id="${e.id}" data-status="interested">Interested</button>${e.my?`<button class="btn ghost" data-act="rsvp" data-id="${e.id}" data-status="">Can't make it</button>`:""}`:`<a class="btn primary" href="#signin">Sign in to RSVP</a>`;
   let h=`<p class="back"><a href="#events">Events</a>${signedIn()?` · <a href="#plan">My plan</a>`:""}</p>
   ${e.cover_url?`<figure class="flyer"><img src="${esc(e.cover_url)}" alt="Flyer for ${esc(e.title)}"></figure>`:""}
@@ -391,6 +409,7 @@ async function vEvent(id){
       <div class="fact"><small>Hosted by</small><b>${esc(e.host_name||"Organiser")}</b></div></div></section>
     ${dt.runsheet.length?`<section class="panel"><h3>Programme</h3>${timeline(e,dt.runsheet,false)}</section>`:""}
     ${signedIn()&&going&&!past?travelPanel(e,plan,false)+tasksPanel(e,plan):""}
+    ${metHere}
     <section class="panel"><h3>Discussion</h3>${signedIn()?`<form id="postForm" data-id="${e.id}" novalidate><label class="f">Post to everyone going<textarea name="text" maxlength="500" placeholder="Ask a question, offer a lift, say who you're bringing" style="min-height:64px"></textarea></label><div class="row" style="margin-top:8px"><button class="btn small primary" type="submit">Post</button></div></form>`:`<p class="muted small"><a href="#signin">Sign in</a> to join the discussion.</p>`}
       <div class="list">${dt.posts.length?dt.posts.map(p=>`<div class="item"><div class="row between"><span class="row">${avatar(p,"tiny")}<strong>${esc(p.name||"Someone")}</strong><span class="muted small">${esc(String(p.created_at).slice(0,10))}</span></span>${signedIn()&&(p.user_id===S.user.id||canManage(e))?`<button class="btn small ghost" data-act="post-del" data-id="${p.id}">${p.user_id===S.user.id?"Delete":"Hide"}</button>`:signedIn()?`<button class="link small" data-act="report" data-kind="post" data-id="${p.id}">Report</button>`:""}</div><p>${esc(p.text)}</p></div>`).join(""):`<p class="muted small">No posts yet.</p>`}</div></section>
   </div><aside>
@@ -459,6 +478,61 @@ function ticketDlg(e,mine){
   ${e.max_guests?`<label class="f">Who's coming<select name="guests">${optsKV(gOpts,String(g))}</select></label>`:""}
   ${e.ask_food?`<div class="foods"><b>Food needs (optional)</b><div class="foodgrid">${FOODS.map(f=>`<label class="check"><input type="checkbox" name="food" value="${f[0]}"${food.includes(f[0])?" checked":""}><span>${f[1]}</span></label>`).join("")}</div></div><label class="f">Anything else the host should know (optional)<input name="note" maxlength="200" value="${esc(mine?mine.food_note||"":"")}" placeholder="e.g. allergic to sesame"></label><p class="muted small">Only the host sees your food needs.</p>`:""}
   <div class="row"><button class="btn primary" type="submit" id="ticketBtn">${mine?"Save changes":"Get ticket"}</button>${mine?`<button class="btn ghost" type="button" data-act="ticket-cancel" data-id="${e.id}">Cancel my ticket</button>`:""}</div></form>`);
+}
+const PENDING_NEXT={get(){try{return localStorage.getItem("revelup-next")||"";}catch(e){return "";}},set(c){try{c?localStorage.setItem("revelup-next",c):localStorage.removeItem("revelup-next");}catch(e){}}};
+const waLink=n=>{const d=String(n||"").replace(/[^\d+]/g,"").replace(/^0/,"+61").replace(/^\+/,"");return d?"https://wa.me/"+d:"";};
+const igLink=h=>{const x=String(h||"").trim().replace(/^@/,"").replace(/^https?:\/\/(www\.)?instagram\.com\//i,"").replace(/\/.*$/,"");return x?"https://instagram.com/"+encodeURIComponent(x):"";};
+const liLink=u=>{const x=String(u||"").trim();if(!x)return "";return /^https?:\/\//i.test(x)?(/linkedin\.com/i.test(x)?x:""):"https://www.linkedin.com/in/"+encodeURIComponent(x.replace(/^\/?in\//,""));};
+function contactLinks(c){const l=[];if(waLink(c.whatsapp))l.push(`<a class="btn small" href="${esc(waLink(c.whatsapp))}" target="_blank" rel="noopener">WhatsApp</a>`);if(igLink(c.instagram))l.push(`<a class="btn small" href="${esc(igLink(c.instagram))}" target="_blank" rel="noopener">Instagram</a>`);if(liLink(c.linkedin))l.push(`<a class="btn small" href="${esc(liLink(c.linkedin))}" target="_blank" rel="noopener">LinkedIn</a>`);return l.join("");}
+function personRow(c){const met=c.event_title?`Met at ${esc(c.event_title)}${c.event_date?" · "+fmtDate(c.event_date):""}`:c.place?`Met at ${esc(c.place)} · ${fmtDate(String(c.created_at).slice(0,10))}`:`Connected ${fmtDate(String(c.created_at).slice(0,10))}`;const links=contactLinks(c);
+  return `<div class="person">${avatar({name:c.name,hue:c.hue,avatar_path:c.avatar_path})}<div class="pinfo"><strong>${esc(c.name||"RevelUp member")}</strong><small class="muted">${met}</small>${links?`<div class="row plinks">${links}</div>`:`<small class="muted">Hasn't shared contacts yet.</small>`}</div><button class="btn small ghost" data-act="conn-remove" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.name)}">Remove</button></div>`;}
+async function showMyCode(){
+  const code=await api.myConnectCode();const url=location.origin+location.pathname+"#connect-"+code;
+  openDlg(`${dlgHead("My connect code")}<p class="muted small">Ask the other person to scan this with RevelUp (<b>Scan to connect</b>) or their phone camera. It changes every 15 minutes, so a screenshot won't work later.</p><div class="qr" style="margin:10px auto">${qrSvg(url)}</div><p class="code" style="text-align:center">${esc(code)}</p><div class="row"><button class="btn" data-act="go-scan">Scan theirs instead</button></div>`);
+}
+async function vPeople(){
+  if(!signedIn())return `<div class="empty">Sign in to see the people you've met. <a class="btn primary" href="#signin" style="margin-top:12px">Sign in</a></div>`;
+  const [list,sh]=await Promise.all([api.myConnections(),api.myShares()]);
+  const groups={};list.forEach(c=>{const k=c.event_title?("e:"+c.event_id):"other";(groups[k]=groups[k]||{title:c.event_title||"Other places",date:c.event_date,items:[]}).items.push(c);});
+  let h=`<div class="head"><h2>People I've met</h2><p>Meet someone at an event? Scan each other's codes to stay connected. You both get +5 points.</p></div>
+  <div class="row" style="margin-bottom:14px"><button class="btn primary" data-act="my-code">Show my code</button><a class="btn" href="#scan">Scan to connect</a></div>`;
+  h+=list.length?Object.values(groups).map(g=>`<section class="panel"><h3>${esc(g.title)}${g.date?` <small class="muted">${fmtDate(g.date)}</small>`:""}</h3>${g.items.map(personRow).join("")}</section>`).join(""):`<div class="empty">No connections yet. At your next event, tap <b>Show my code</b> and let someone scan it.</div>`;
+  h+=`<form class="panel" id="sharesForm" novalidate><h3>What I share with people I connect with</h3><p class="muted small">Only people you're connected with can see these. Leave a box empty to keep it private.</p><div class="form">
+  <label class="f">WhatsApp number<input name="whatsapp" inputmode="tel" maxlength="30" value="${esc(sh.whatsapp||"")}" placeholder="e.g. 0412 345 678"></label>
+  <label class="f">Instagram<input name="instagram" maxlength="40" value="${esc(sh.instagram||"")}" placeholder="@yourname"></label>
+  <label class="f wide">LinkedIn<input name="linkedin" maxlength="120" value="${esc(sh.linkedin||"")}" placeholder="linkedin.com/in/yourname"></label></div><div class="row"><button class="btn primary small" type="submit">Save</button></div></form>`;
+  return h;
+}
+async function vConnect(code){
+  if(!signedIn()){PENDING_NEXT.set("connect-"+code);return `<div class="empty">Sign in to connect. It takes a minute: type your email and we'll send you a code.<br><br><a class="btn primary" href="#signin">Sign in</a></div>`;}
+  const p=await api.connectPreview(code);
+  if(!p)return `<div class="empty">That code has expired or isn't right. Ask them to open <b>Show my code</b> again, then scan it.<br><br><a class="btn" href="#scan">Scan again</a></div>`;
+  if(S.user&&p.user_id===S.user.id)return `<div class="empty">That's your own code 😄 Ask the other person to scan it.</div>`;
+  if(p.already)return `<div class="empty">You're already connected with ${esc(p.name||"them")}. <a href="#people">See people I've met</a></div>`;
+  const today=todayStr(),from=(()=>{const d=parseDate(today);d.setDate(d.getDate()-3);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");})();
+  const evs=(await api.myTickets()).map(t=>t.events).filter(e=>e&&e.date>=from&&e.date<=today);
+  const o=evs.map(e=>[e.id,`${e.title} (${fmtDate(e.date)})`]).concat([["","Somewhere else"]]);
+  return `<section class="panel connect"><div class="row" style="gap:14px;align-items:center">${avatar({name:p.name,hue:p.hue,avatar_path:p.avatar_path},"big")}<div><small class="muted">Connect with</small><h2>${esc(p.name||"RevelUp member")}</h2></div></div>
+  <form id="connectForm" data-code="${esc(code)}" novalidate style="display:flex;flex-direction:column;gap:12px;margin-top:12px"><label class="f">Where did you meet?<select name="ev">${optsKV(o,evs.length?evs[0].id:"")}</select></label><label class="f">If somewhere else, where? (optional)<input name="place" maxlength="80" placeholder="e.g. UTS library"></label><p class="muted small">You'll see each other's name and photo, and any contacts you each choose to share. Either of you can remove the connection any time.</p><div class="row"><button class="btn primary" type="submit">Connect</button><a class="btn ghost" href="#people">Cancel</a></div></form></section>`;
+}
+function vScan(){
+  if(!signedIn())return `<div class="empty">Sign in to connect with people. <a class="btn primary" href="#signin" style="margin-top:12px">Sign in</a></div>`;
+  const cam=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  if(cam)setTimeout(()=>{if(route()==="scan")startConnectScan();},60);
+  return `<p class="back"><a href="#people">People I've met</a></p><div class="head"><h2>Scan to connect</h2><p>Point your camera at the other person's connect code.</p></div>
+  ${cam?`<section class="panel"><div class="scan"><video id="scanVideo" playsinline muted></video></div><p class="muted small" id="scanMsg">Allow the camera if your phone asks.</p></section>`:`<p class="notice">This browser can't use the camera. Type their code instead.</p>`}
+  <form class="panel" id="codeForm" novalidate><label class="f">Or type their code<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="10 letters and numbers"></label><div class="row"><button class="btn primary" type="submit">Next</button><button class="btn" type="button" data-act="my-code">Show my code instead</button></div></form>`;
+}
+async function startConnectScan(){
+  stopScan();const v=document.getElementById("scanVideo");if(!v)return;
+  try{const read=await makeQrReader();const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+    if(route()!=="scan"){stream.getTracks().forEach(x=>x.stop());return;}
+    v.srcObject=stream;await v.play();SCAN={stream,busy:false,t:0};
+    const tick=async()=>{if(!SCAN)return;if(!document.getElementById("scanVideo")){stopScan();return;}
+      if(v.readyState>=2){try{const txt=await read(v);if(txt){const m=String(txt).match(/connect-([A-Za-z0-9]{6,20})/)||String(txt).match(/^([A-Fa-f0-9]{10})$/);if(m){stopScan();go("connect-"+m[1].toUpperCase());return;}}}catch(x){}}
+      if(SCAN)SCAN.t=setTimeout(tick,250);};
+    tick();
+  }catch(err){const m=document.getElementById("scanMsg");if(m)m.textContent="The camera isn't available ("+(err.name==="NotAllowedError"?"permission was refused":(err.message||"blocked"))+"). Type their code below instead.";}
 }
 let SCAN=null,JSQR=null;
 function loadJsQR(){if(window.jsQR)return Promise.resolve(window.jsQR);if(JSQR)return JSQR;JSQR=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";sc.onload=()=>ok(window.jsQR);sc.onerror=()=>{JSQR=null;no(new Error("Couldn't load the QR scanner. Check your internet."));};document.head.appendChild(sc);});return JSQR;}
@@ -547,6 +621,7 @@ async function vMenu(){
     const p=S.profile;
     h+=`<section class="panel"><div class="row" style="gap:14px">${avatar(p,"big")}<div><h2>${esc(p.name||"Add your name")}</h2><p class="meta"><span>${esc(S.user.email||"")}</span><span class="badge brand">${esc(p.role)}</span></p></div></div></section>`;
     h+=pointsCard(await api.myPoints());
+    h+=`<a class="panel menu-link" href="#people"><span>🤝 <b>People I've met</b><br><small class="muted">Connect with people at events, and see who you met where</small></span><span aria-hidden="true">›</span></a>`;
     h+=`<form class="panel" id="profileForm" novalidate><h3>Profile</h3><div class="photo-pick">${avatar(p,"xl")}<label class="f" style="flex:1">Profile photo<input name="photo" type="file" accept="image/*"><small class="muted">Square photos look best. ${(p.avatar_path)?"Choose a new one to replace it.":"Optional."}</small></label>${p.avatar_path?`<label class="check"><input type="checkbox" name="nophoto"><span>Remove my photo</span></label>`:""}</div><div class="form"><label class="f">Name<input name="name" maxlength="50" value="${esc(p.name)}" autocomplete="name"></label><label class="f">Home suburb<select name="suburb">${opts(SUBURBS.filter(s=>s!=="Online"),p.suburb,"Choose a suburb")}</select></label><label class="f wide">Bio<textarea name="bio" maxlength="200" placeholder="A line about you">${esc(p.bio||"")}</textarea></label></div><label class="switch"><span>Email me the day before an event I'm going to, with my leave-by time</span><input type="checkbox" name="notify_reminders" ${p.notify_reminders?"checked":""}></label><div class="row"><button class="btn primary small" type="submit">Save</button></div></form>`;
     if(api.hasComms)h+=`<section class="panel"><h3>${icon("user")} Communities</h3>${S.comms.length?`<div class="list">${S.comms.map(c=>`<a class="who" href="#community-${c.id}"><span class="comm-card"><span class="ci">${esc(initials(c.name))}</span><span><strong>${esc(c.name)}</strong><small>${c.role==="host"?"You host this community":"Member"}</small></span></span></a>`).join("")}</div>`:`<p class="muted small">Join your accommodation, club or group with its invite code to see their private events.</p>`}<div class="row"><a class="btn small primary" href="#communities">${S.comms.length?"Join or create":"Join a community"}</a></div></section>`;
     if(isOrganiser()){const mine=(S.events.length?S.events:await api.listEvents()).filter(e=>isHost(e));S.events=S.events.length?S.events:mine;h+=`<section class="panel"><h3>${icon("briefcase")} Organiser tools</h3><div class="row"><a class="btn primary small" href="#create">${icon("plus")}Create an event</a></div>${mine.length?`<div class="list">${mine.map(e=>`<div class="row between"><a class="who" href="#manage-${e.id}"><span><strong>${esc(e.title)}</strong><small>${fmtDate(e.date)} · ${num(e.going.length)} going${e.status==="pending"?" · awaiting approval":""}</small></span></a><a class="btn small" href="#manage-${e.id}">Manage</a></div>`).join("")}</div>`:`<p class="muted small">You haven't created an event yet.</p>`}</section>`;}
@@ -625,7 +700,7 @@ async function joinWith(code){
 const NAV=[["events","Events","events"],["watch","Watch","watch"],["plan","My plan","plan"],["menu","Menu","menu"]];
 function withTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);}
 function route(){const h=(location.hash||"").replace(/^#/,"");return h||"events";}
-function activeTab(r){if(/^album-/.test(r))return "watch";if(/^(ticket|checkin)-/.test(r))return "plan";if(/^e-/.test(r))return "events";if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin","communities"].includes(r)||/^(community|join)-/.test(r))return "menu";return r;}
+function activeTab(r){if(/^album-/.test(r))return "watch";if(/^(ticket|checkin)-/.test(r))return "plan";if(r==="people"||r==="scan"||/^connect-/.test(r))return "menu";if(/^e-/.test(r))return "events";if(/^(event|past)/.test(r))return "events";if(/^manage-/.test(r)||r==="create")return "plan";if(["admin","privacy","signin","communities"].includes(r)||/^(community|join)-/.test(r))return "menu";return r;}
 function renderNav(r){
   const a=activeTab(r);
   document.getElementById("orgname").textContent=CFG.city||"Sydney";
@@ -643,7 +718,8 @@ async function render(){
   if(my!==seq)return;
   const pend=PENDING.get();
   const pl=PENDING_LINK.get();if(signedIn()&&pl&&!r.startsWith("e-")){PENDING_LINK.set("");location.hash="#e-"+pl;return;}
-  if(!r.startsWith("checkin-"))stopScan();
+  if(!r.startsWith("checkin-")&&r!=="scan")stopScan();
+  const nx=PENDING_NEXT.get();if(signedIn()&&nx&&r!==nx){PENDING_NEXT.set("");location.hash="#"+nx;return;}
   if(signedIn()&&pend&&api.hasComms&&!r.startsWith("join-")){try{const j=await joinWith(pend);toast(`Welcome to ${j.name}! Their events are now in your list.`);}catch(e){PENDING.set("");toast(e.message);}}
   renderNav(r);
   if(!r.startsWith("event-"))api.unsubscribe();
@@ -654,7 +730,7 @@ async function render(){
     if(r==="watch")h=await vWatch();else if(r==="plan")h=await vPlan();else if(r==="menu")h=await vMenu();else if(r==="admin")h=await vAdmin();
     else if(r==="create")h=vCreate();else if(r==="signin")h=vSignin();else if(r==="privacy")h=vPrivacy();else if(r==="past")h=await vPast();else if(r==="communities")h=await vCommunities();
     else if(r.startsWith("community-"))h=await vCommunity(r.slice(10));else if(r.startsWith("album-"))h=await vAlbum(r.slice(6));else if(r.startsWith("join-"))h=vJoin(r.slice(5));
-    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("e-"))h=await vInvite(r.slice(2));else if(r.startsWith("ticket-"))h=await vTicket(r.slice(7));else if(r.startsWith("checkin-"))h=await vCheckin(r.slice(8));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));
+    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("e-"))h=await vInvite(r.slice(2));else if(r.startsWith("ticket-"))h=await vTicket(r.slice(7));else if(r.startsWith("checkin-"))h=await vCheckin(r.slice(8));else if(r==="people")h=await vPeople();else if(r==="scan")h=vScan();else if(r.startsWith("connect-"))h=await vConnect(r.slice(8));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));
     else h=await vEvents();
     clearTimeout(slow);if(my!==seq)return;app.innerHTML=h;
   }catch(err){clearTimeout(slow);if(my!==seq)return;app.innerHTML=`<div class="empty">Something went wrong: ${esc(err.message||err)}<br><br><a class="btn" href="#events">Back to events</a></div>`;}
@@ -711,6 +787,9 @@ document.addEventListener("click",e=>{
       b.textContent="Making the zip…";const blob=await zip.generateAsync({type:"blob",compression:"STORE"});saveBlob(blob,`${base}-photos.zip`);
       if(failed)toast(`Saved ${photos.length-failed} photos. ${failed} couldn't be downloaded.`);},`Saved ${photos.length} photos as a zip in your Downloads folder.`).then(()=>{b.disabled=false;b.textContent=lbl;});}
   else if(a==="ics"){const e0=S.detail&&S.detail.ev;if(e0)icsDownload(e0);}
+  else if(a==="my-code"){if(!signedIn()){go("signin");return;}run(showMyCode);}
+  else if(a==="go-scan"){closeDlg();go("scan");}
+  else if(a==="conn-remove"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again";return;}run(async()=>{await api.removeConnection(id);await render();},"Connection removed.");}
   else if(a==="cohost-remove"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to remove";return;}run(async()=>{await api.removeCohost(id,b.dataset.uid);await render();},"Co-host removed.");}
   else if(a==="checkin-do"||a==="checkin-undo"){run(async()=>{await api.checkIn(id,b.dataset.code,a==="checkin-undo");await render();},a==="checkin-do"?"Checked in.":"Check-in undone.");}
   else if(a==="copy-tix"){const act=(S.tix||[]).filter(t=>t.status==="active");const fc={};act.forEach(t=>(t.food||[]).forEach(f=>{fc[f]=(fc[f]||0)+1;}));const lines=act.map(t=>`${t.name||"Someone"}${t.guests?" + "+t.guests:""}${(t.food||[]).length?" ("+t.food.map(foodName).join(", ")+")":""}${t.food_note?" - "+t.food_note:""}`);const total=act.reduce((n,t)=>n+1+(t.guests||0),0);copyText(lines.join("\n")+`\n\nTotal people: ${total}`+(Object.keys(fc).length?"\nFood: "+Object.keys(fc).map(f=>foodName(f)+" "+fc[f]).join(", "):""),"Guest list copied.");}
@@ -756,6 +835,9 @@ document.addEventListener("submit",e=>{
   else if(f.id==="ticketForm"){const nm=d("myname");if(f.elements.myname&&!nm){toast("Please add your name so the host knows who's coming.");return;}const food=[...f.querySelectorAll('input[name="food"]:checked')].map(x=>x.value);const guests=Number(d("guests"))||0;const btn=document.getElementById("ticketBtn");const label=btn?btn.textContent:"";if(btn){btn.disabled=true;btn.textContent="One moment…";}
     run(async()=>{if(nm)await api.saveProfile({name:nm});await api.getTicket(f.dataset.id,guests,food,d("note"));closeDlg();go("ticket-"+f.dataset.id);},api.demo?"Your ticket is ready.":"Your ticket is ready. We've also emailed it to you.").then(()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}});}
   else if(f.id==="cohostForm"){const em=d("email");if(!em||!/@/.test(em)){toast("Type their email address.");return;}run(async()=>{const nm=await api.addCohost(f.dataset.id,em);await render();toast(`${nm} is now a co-host. They'll see "Check in at the door" on the event page.`);});}
+  else if(f.id==="connectForm"){const ev=d("ev"),place=d("place");run(async()=>{const nm=await api.connectWith(f.dataset.code,ev||null,ev?"":place);go("people");toast(`You're connected with ${nm}! +5 points 🎉`);});}
+  else if(f.id==="codeForm"){const c=(d("code")||"").replace(/\s/g,"").toUpperCase();if(!c){toast("Type their code.");return;}go("connect-"+c);}
+  else if(f.id==="sharesForm"){run(async()=>{await api.saveShares({whatsapp:d("whatsapp"),instagram:d("instagram"),linkedin:d("linkedin")});},"Saved. Only people you connect with can see these.");}
   else if(f.id==="checkinForm"){const code=d("code");if(!code)return;doCheckin(f.dataset.id,code);f.reset();}
   else if(f.id==="runForm"){if(!d("t")||!d("what")){toast("Add a time and what happens.");return;}run(async()=>{await api.addRun(f.dataset.id,{t:d("t"),what:d("what"),who:d("who")});await render();});}
   else if(f.id==="albumUpload"){if(!f.elements.ok.checked){toast("Please tick the box about consent.");return;}const job=S.toUpload;if(!job)return;const btn=document.getElementById("albumUpBtn");btn.disabled=true;

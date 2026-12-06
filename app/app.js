@@ -460,15 +460,22 @@ function ticketDlg(e,mine){
   ${e.ask_food?`<div class="foods"><b>Food needs (optional)</b><div class="foodgrid">${FOODS.map(f=>`<label class="check"><input type="checkbox" name="food" value="${f[0]}"${food.includes(f[0])?" checked":""}><span>${f[1]}</span></label>`).join("")}</div></div><label class="f">Anything else the host should know (optional)<input name="note" maxlength="200" value="${esc(mine?mine.food_note||"":"")}" placeholder="e.g. allergic to sesame"></label><p class="muted small">Only the host sees your food needs.</p>`:""}
   <div class="row"><button class="btn primary" type="submit" id="ticketBtn">${mine?"Save changes":"Get ticket"}</button>${mine?`<button class="btn ghost" type="button" data-act="ticket-cancel" data-id="${e.id}">Cancel my ticket</button>`:""}</div></form>`);
 }
-let SCAN=null;
+let SCAN=null,JSQR=null;
+function loadJsQR(){if(window.jsQR)return Promise.resolve(window.jsQR);if(JSQR)return JSQR;JSQR=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";sc.onload=()=>ok(window.jsQR);sc.onerror=()=>{JSQR=null;no(new Error("Couldn't load the QR scanner. Check your internet."));};document.head.appendChild(sc);});return JSQR;}
+// one QR reader that works everywhere: the phone's own (Android Chrome) or a built-in one (iPhone and others)
+async function makeQrReader(){
+  if("BarcodeDetector" in window){try{const det=new BarcodeDetector({formats:["qr_code"]});return async v=>{const r=await det.detect(v);return r[0]&&r[0].rawValue;};}catch(x){}}
+  const jsQR=await loadJsQR();const cv=document.createElement("canvas");const cx=cv.getContext("2d",{willReadFrequently:true});
+  return async v=>{const w=v.videoWidth,h=v.videoHeight;if(!w||!h)return null;const sc=Math.min(1,640/Math.max(w,h));cv.width=Math.round(w*sc);cv.height=Math.round(h*sc);cx.drawImage(v,0,0,cv.width,cv.height);const img=cx.getImageData(0,0,cv.width,cv.height);const r=jsQR(img.data,img.width,img.height,{inversionAttempts:"dontInvert"});return r&&r.data;};
+}
 function stopScan(){if(SCAN){clearTimeout(SCAN.t);try{SCAN.stream.getTracks().forEach(x=>x.stop());}catch(x){}SCAN=null;}}
 async function startScan(id){
   stopScan();const v=document.getElementById("scanVideo");if(!v)return;
-  try{const det=new BarcodeDetector({formats:["qr_code"]});const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+  try{const read=await makeQrReader();const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
     if(route()!=="checkin-"+id){stream.getTracks().forEach(x=>x.stop());return;}
     v.srcObject=stream;await v.play();SCAN={stream,busy:false,last:"",at:0,t:0};
     const tick=async()=>{if(!SCAN)return;if(!document.getElementById("scanVideo")){stopScan();return;}
-      if(!SCAN.busy&&v.readyState>=2){try{const r=await det.detect(v);const code=r[0]&&r[0].rawValue;if(code&&SCAN&&!(code===SCAN.last&&Date.now()-SCAN.at<4000)){SCAN.last=code;SCAN.at=Date.now();SCAN.busy=true;await doCheckin(id,code);if(SCAN)SCAN.busy=false;}}catch(x){}}
+      if(!SCAN.busy&&v.readyState>=2){try{const code=await read(v);if(code&&SCAN&&!(code===SCAN.last&&Date.now()-SCAN.at<4000)){SCAN.last=code;SCAN.at=Date.now();SCAN.busy=true;await doCheckin(id,code);if(SCAN)SCAN.busy=false;}}catch(x){}}
       if(SCAN)SCAN.t=setTimeout(tick,250);};
     tick();
   }catch(err){const m=document.getElementById("scanMsg");if(m)m.textContent="The camera isn't available ("+(err.name==="NotAllowedError"?"permission was refused":(err.message||"blocked"))+"). Type the ticket number below instead.";}
@@ -485,10 +492,10 @@ async function vCheckin(id){
   const dt=await api.getEvent(id);if(dt&&!canManage(dt.ev))dt.ev.cohost=await api.amCohost(id);if(!dt||!canCheckin(dt.ev))return `<div class="empty">Only the host or a co-host can check people in.</div>`;
   S.detail=dt;const e=dt.ev;const act=(await api.listTickets(id)).filter(t=>t.status==="active");
   const inP=act.filter(t=>t.checked_in_at).reduce((n,t)=>n+1+(t.guests||0),0),allP=act.reduce((n,t)=>n+1+(t.guests||0),0);
-  const cam=("BarcodeDetector" in window)&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  const cam=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
   if(cam)setTimeout(()=>{if(route()==="checkin-"+id)startScan(id);},60);
   return `<p class="back">${canManage(e)?`<a href="#manage-${e.id}">Manage</a> · `:""}<a href="#event-${e.id}">Event page</a></p><div class="head"><h2>Check in</h2><p>${esc(e.title)} · <strong id="ciCount">${inP} of ${allP}</strong> people arrived</p></div>
-  ${cam?`<section class="panel"><div class="scan"><video id="scanVideo" playsinline muted></video></div><p class="muted small" id="scanMsg">Point the camera at the QR code on the ticket. Allow the camera if your phone asks.</p></section>`:`<p class="notice">This browser can't scan QR codes. Type the ticket number instead (it's under the QR code). On Android, Chrome can scan.</p>`}
+  ${cam?`<section class="panel"><div class="scan"><video id="scanVideo" playsinline muted></video></div><p class="muted small" id="scanMsg">Point the camera at the QR code on the ticket. Allow the camera if your phone asks.</p></section>`:`<p class="notice">This browser can't use the camera. Type the ticket number instead (it's under the QR code).</p>`}
   <div id="ciResult" aria-live="polite"></div>
   <form class="panel" id="checkinForm" data-id="${e.id}" novalidate><label class="f">Or type the ticket number<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RU-ABC234"></label><div class="row"><button class="btn primary" type="submit">Check in</button></div></form>`;
 }

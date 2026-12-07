@@ -114,7 +114,7 @@ function demoApi(){
   const name=id=>id===(S.user&&S.user.id)?(myName()||"You"):id==="host-zara"?"Zara":(people[id]||{}).name||"Someone";
   const hue=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.hue||200):id==="host-zara"?300:(people[id]||{}).hue||200;
   const sub=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.suburb||""):(people[id]||{}).suburb||"";
-  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[],codes={},conns=[],shares={};const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
+  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[],codes={},conns=[],shares={},livePosts=[],liveReacts=[];const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
   const norm=e=>{const rs=rsvps.filter(r=>r.event_id===e.id);const map=r=>({user_id:r.user_id,name:name(r.user_id),hue:hue(r.user_id),suburb:sub(r.user_id),avatar_path:r.user_id===(S.user&&S.user.id)&&S.profile?S.profile.avatar_path||"":""});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;return Object.assign({},e,{cover_url:imgUrl(e.cover_path||""),community_name:commName(e.community_id),going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null});};
   const ev=id=>events.find(e=>e.id===id);
   const evTitle=id=>(ev(id)||{}).title||"";
@@ -164,6 +164,12 @@ function demoApi(){
     async cancelTicket(id){const t=tickets.find(x=>x.event_id===id&&x.user_id===S.user.id&&!x.checked_in_at);if(t)t.status="cancelled";rsvps=rsvps.filter(r=>!(r.event_id===id&&r.user_id===S.user.id));},
     async listTickets(id){return tickets.filter(t=>t.event_id===id).map(t=>Object.assign({},t,{name:name(t.user_id)}));},
     async checkIn(id,code,undo){const t=tickets.find(x=>x.event_id===id&&x.code===String(code).trim().toUpperCase());if(!t)throw new Error("No ticket with that number for this event");if(t.status!=="active")throw new Error("This ticket was cancelled");const was=t.checked_in_at;t.checked_in_at=undo?null:(t.checked_in_at||new Date().toISOString());return {code:t.code,name:name(t.user_id),guests:t.guests,food:t.food,status:t.status,checked_in_at:t.checked_in_at,already:!!was&&!undo};},
+    async liveCanPost(ev){return !!S.user;},
+    async livePost(ev,blob){if(livePosts.some(p=>p.user_id===S.user.id&&Date.now()-p.at<15000))throw new Error("Nice one! Wait a few seconds before posting again");livePosts.push({id:uid("lp"),event_id:ev,user_id:S.user.id,url:URL.createObjectURL(blob),at:Date.now()});},
+    async liveFeed(ev){const now=Date.now();livePosts=livePosts.filter(p=>now-p.at<300000);return livePosts.filter(p=>p.event_id===ev).map(p=>({id:p.id,url:p.url,created_at:new Date(p.at).toISOString(),expires_at:new Date(p.at+300000).toISOString(),mine:S.user&&p.user_id===S.user.id,name:name(p.user_id)}));},
+    async liveReactions(ev,since){return liveReacts.filter(r=>r.event_id===ev&&r.created_at>since);},
+    async liveReact(ev,e){liveReacts.push({id:uid("r"),event_id:ev,emoji:e,created_at:new Date().toISOString()});},
+    async liveRemove(id){livePosts=livePosts.filter(p=>p.id!==id);},
     async ownerStats(){const t=todayStr();const evs=events.filter(e=>e.status==="live");const act=tickets.filter(x=>x.status==="active");return {as_of:new Date().toISOString(),users:Object.keys(people).length,users_7d:Object.keys(people).length,active_7d:1,events_upcoming:evs.filter(e=>e.date>=t).length,events_past:evs.filter(e=>e.date<t).length,events_waiting:events.filter(e=>e.status==="pending").length,tickets:act.length,people:act.reduce((n,x)=>n+1+x.guests,0),checked_in:act.filter(x=>x.checked_in_at).length,connections:conns.length,photos:0,photos_waiting:0,emails_sent:0,emails_waiting:0,events:evs.map(e=>{const tk=act.filter(x=>x.event_id===e.id);return {id:e.id,title:e.title,date:e.date,start:e.start,vis:e.vis,capacity:e.capacity||0,host:name(e.host_id),tickets:tk.length,people:tk.reduce((n,x)=>n+1+x.guests,0),arrived:tk.filter(x=>x.checked_in_at).reduce((n,x)=>n+1+x.guests,0),going:rsvps.filter(r=>r.event_id===e.id&&r.status==="going").length,photos:0};}),recent_users:Object.keys(people).map(k=>({name:people[k].name||"(no name yet)",email:k+"@demo",joined:new Date().toISOString(),role:"member"}))};},
     async myConnectCode(){codes[S.user.id]=codes[S.user.id]||Math.random().toString(16).slice(2,12).toUpperCase();return codes[S.user.id];},
     async connectPreview(code){const u=Object.keys(codes).find(k=>codes[k]===String(code).toUpperCase());if(!u)return null;return {user_id:u,name:name(u),avatar_path:null,hue:120,already:conns.some(c=>(c.a===u&&c.b===S.user.id)||(c.b===u&&c.a===S.user.id))};},
@@ -264,6 +270,12 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async cancelTicket(id){const {error}=await sb.rpc("cancel_ticket",{ev:id});if(error)fail(error);},
     async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},
     async checkIn(id,code,undo){const {data,error}=await sb.rpc("check_in",{ev:id,ticket_code:code,undo:!!undo});if(error)fail(error);return data&&data[0];},
+    async liveCanPost(ev){if(!S.user)return false;const {data,error}=await sb.rpc("live_can_post",{ev});return !error&&!!data;},
+    async livePost(ev,blob){const path=`${S.user.id}/${ev}-${Date.now()}.jpg`;const up=await sb.storage.from("live").upload(path,blob,{contentType:"image/jpeg",upsert:false});if(up.error)fail(up.error);const {error}=await sb.rpc("live_post",{ev,file_path:path});if(error)fail(error);},
+    async liveFeed(ev){const {data,error}=await sb.from("live_posts").select("id,path,created_at,expires_at,user_id,profiles(name)").eq("event_id",ev).order("created_at");if(error)fail(error);const list=data||[];const need=list.filter(p=>!LIVE_URLS[p.id]);if(need.length){const r=await sb.storage.from("live").createSignedUrls(need.map(p=>p.path),600);(r.data||[]).forEach((x,i)=>{if(x.signedUrl)LIVE_URLS[need[i].id]=x.signedUrl;});}return list.map(p=>({id:p.id,url:LIVE_URLS[p.id]||"",created_at:p.created_at,expires_at:p.expires_at,mine:S.user&&p.user_id===S.user.id,name:(p.profiles&&p.profiles.name)||""})).filter(p=>p.url);},
+    async liveReactions(ev,since){const {data}=await sb.from("live_reactions").select("id,emoji,created_at").eq("event_id",ev).gt("created_at",since).order("created_at");return data||[];},
+    async liveReact(ev,e){const {error}=await sb.rpc("live_react",{ev,e});if(error)fail(error);},
+    async liveRemove(id){const {error}=await sb.rpc("live_remove",{pid:id});if(error)fail(error);},
     async ownerStats(){const {data,error}=await sb.rpc("owner_stats");if(error)fail(error);return data;},
     async myConnectCode(){const {data,error}=await sb.rpc("my_connect_code");if(error)fail(error);return data;},
     async connectPreview(code){const {data,error}=await sb.rpc("connect_preview",{cd:code});if(error)return null;return (data&&data[0])||null;},
@@ -397,6 +409,9 @@ async function vEvent(id){
   if(signedIn()&&(mine||e.my==="going"||canManage(e))&&hasStarted(e)){const cs=(await api.myConnections()).filter(c=>c.event_id===e.id);
     metHere=`<section class="panel"><div class="row between"><h3>People you met here${cs.length?` (${cs.length})`:""}</h3></div>${cs.length?cs.map(connRow).join(""):`<p class="muted small">Met someone? Scan each other's codes to stay connected (+5 points each).</p>`}<div class="row"><button class="btn small primary" data-act="my-code">Show my code</button><a class="btn small" href="#scan">Scan to connect</a></div></section>`;}
   S.metHere=metHere;
+  let liveWall="";
+  if(signedIn()&&!past&&e.date===todayStr()&&(mine||canManage(e)||e.cohost)){liveWall=`<section class="panel lw-panel"><h3>📸 Live Wall</h3><p class="muted small">Funny photos on the big screen. Each one disappears after 5 minutes.</p><div class="row"><a class="btn primary small" href="#post-${e.id}">Post a funny photo</a>${canManage(e)||e.cohost?`<a class="btn small" href="#live-${e.id}">Open the screen</a>`:""}</div></section>`;}
+  if(signedIn()&&!past&&e.date!==todayStr()&&(canManage(e)||e.cohost)){liveWall=`<section class="panel lw-panel"><h3>📸 Live Wall</h3><p class="muted small">On the day, open the screen on a laptop connected to a projector. Guests scan its QR code and post funny photos; each disappears after 5 minutes. You can test it now.</p><div class="row"><a class="btn small" href="#live-${e.id}">Open the screen</a><a class="btn small ghost" href="#post-${e.id}">Test posting</a></div></section>`;}
   const rsvpRow=signedIn()?`<button class="btn ${going?"accent":"primary"}" aria-pressed="${going}" data-act="rsvp" data-id="${e.id}" data-status="going">${going?"You're going":"I'm going"}</button><button class="btn" aria-pressed="${inter}" data-act="rsvp" data-id="${e.id}" data-status="interested">Interested</button>${e.my?`<button class="btn ghost" data-act="rsvp" data-id="${e.id}" data-status="">Can't make it</button>`:""}`:`<a class="btn primary" href="#signin">Sign in to RSVP</a>`;
   let h=`<p class="back"><a href="#events">Events</a>${signedIn()?` · <a href="#plan">My plan</a>`:""}</p>
   ${e.cover_url?`<figure class="flyer"><img src="${esc(e.cover_url)}" alt="Flyer for ${esc(e.title)}"></figure>`:""}
@@ -411,7 +426,7 @@ async function vEvent(id){
       <div class="fact"><small>Hosted by</small><b>${esc(e.host_name||"Organiser")}</b></div></div></section>
     ${dt.runsheet.length?`<section class="panel"><h3>Programme</h3>${timeline(e,dt.runsheet,false)}</section>`:""}
     ${signedIn()&&going&&!past?travelPanel(e,plan,false)+tasksPanel(e,plan):""}
-    ${metHere}
+    ${liveWall}${metHere}
     <section class="panel"><h3>Discussion</h3>${signedIn()?`<form id="postForm" data-id="${e.id}" novalidate><label class="f">Post to everyone going<textarea name="text" maxlength="500" placeholder="Ask a question, offer a lift, say who you're bringing" style="min-height:64px"></textarea></label><div class="row" style="margin-top:8px"><button class="btn small primary" type="submit">Post</button></div></form>`:`<p class="muted small"><a href="#signin">Sign in</a> to join the discussion.</p>`}
       <div class="list">${dt.posts.length?dt.posts.map(p=>`<div class="item"><div class="row between"><span class="row">${avatar(p,"tiny")}<strong>${esc(p.name||"Someone")}</strong><span class="muted small">${esc(String(p.created_at).slice(0,10))}</span></span>${signedIn()&&(p.user_id===S.user.id||canManage(e))?`<button class="btn small ghost" data-act="post-del" data-id="${p.id}">${p.user_id===S.user.id?"Delete":"Hide"}</button>`:signedIn()?`<button class="link small" data-act="report" data-kind="post" data-id="${p.id}">Report</button>`:""}</div><p>${esc(p.text)}</p></div>`).join(""):`<p class="muted small">No posts yet.</p>`}</div></section>
   </div><aside>
@@ -536,6 +551,87 @@ async function startConnectScan(){
     tick();
   }catch(err){const m=document.getElementById("scanMsg");if(m)m.textContent="The camera isn't available ("+(err.name==="NotAllowedError"?"permission was refused":(err.message||"blocked"))+"). Type their code below instead.";}
 }
+/* ===================== Live Wall ===================== */
+const LIVE_URLS={};let LIVE=null;
+const LIVE_EMOJI=["😂","❤️","🔥","👏","🎄"];
+const STICKERS=["😂","🤪","😎","🥳","🎄","🎅","🔥","❤️","👑","⭐","🎉","🍗"];
+const FRAMES=[["none","No frame"],["xmas","🎄 Christmas"],["party","🎉 Party"],["polaroid","📸 Polaroid"],["revelup","🐾 RevelUp"]];
+function stopLive(){if(LIVE){clearInterval(LIVE.poll);clearInterval(LIVE.spin);clearInterval(LIVE.tick);LIVE=null;}document.body.classList.remove("live-mode");}
+async function vLiveScreen(id){
+  const dt=await api.getEvent(id);if(!dt)return `<div class="empty">That event is not available.</div>`;
+  const e=dt.ev;if(!canManage(e))e.cohost=await api.amCohost(id);
+  if(!canCheckin(e))return `<div class="empty">Only the host or a co-host can open the Live Wall screen.</div>`;
+  const url=location.origin+location.pathname+"#post-"+e.id;
+  setTimeout(()=>startLive(e.id),30);
+  return `<div class="lw" id="lw"><div class="lw-stage" id="lwStage"><div class="lw-empty" id="lwEmpty"><b>📸 The Live Wall is ready</b><span>Scan the code and post the funniest photo of the night!</span></div><img id="lwImg" alt="" draggable="false" hidden><div class="lw-by" id="lwBy"></div><div class="lw-floats" id="lwFloats" aria-hidden="true"></div></div>
+  <aside class="lw-side"><div class="lw-logo">Revel<span>Up</span> Live</div><div class="lw-title">${esc(e.title)}</div><div class="lw-qr">${qrSvg(url)}</div><div class="lw-cta">Scan to post a funny photo 📸</div><div class="lw-note">Photos disappear after 5 minutes</div><div class="lw-count" id="lwCount"></div><div class="lw-strip" id="lwStrip"></div>
+  <div class="lw-tools"><button class="btn small" data-act="lw-full">Full screen</button><a class="btn small ghost" href="#event-${e.id}">Exit</a></div></aside></div>`;
+}
+function startLive(ev){
+  stopLive();if(route()!=="live-"+ev)return;document.body.classList.add("live-mode");
+  LIVE={ev,posts:[],idx:0,shown:null,since:new Date(Date.now()-5000).toISOString(),seen:new Set()};
+  const show=()=>{if(!LIVE)return;const img=document.getElementById("lwImg"),by=document.getElementById("lwBy"),empty=document.getElementById("lwEmpty");if(!img)return stopLive();
+    const ps=LIVE.posts;if(!ps.length){img.hidden=true;by.textContent="";empty.hidden=false;LIVE.shown=null;return;}
+    empty.hidden=true;if(LIVE.idx>=ps.length)LIVE.idx=0;const p=ps[LIVE.idx];if(LIVE.shown!==p.id){img.classList.remove("in");img.src=p.url;img.hidden=false;void img.offsetWidth;img.classList.add("in");LIVE.shown=p.id;}
+    by.textContent=p.name?`📸 ${p.name}`:"";};
+  const strip=()=>{const el=document.getElementById("lwStrip"),c=document.getElementById("lwCount");if(!el)return;const now=Date.now();
+    c.textContent=LIVE.posts.length?`${LIVE.posts.length} photo${LIVE.posts.length>1?"s":""} on the wall`:"";
+    el.innerHTML=LIVE.posts.map((p,i)=>{const left=Math.max(0,Math.round((new Date(p.expires_at)-now)/1000));return `<div class="lw-th${i===LIVE.idx?" on":""}"><img src="${esc(p.url)}" alt="" draggable="false"><span>${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}</span></div>`;}).join("");};
+  const poll=async()=>{if(!LIVE)return;try{const ps=await api.liveFeed(ev);const now=Date.now();const fresh=ps.filter(p=>new Date(p.expires_at)>now);
+      const newOnes=fresh.filter(p=>!LIVE.posts.some(q=>q.id===p.id));LIVE.posts=fresh;
+      if(newOnes.length){LIVE.idx=fresh.findIndex(p=>p.id===newOnes[newOnes.length-1].id);show();}
+      else if(!fresh.some(p=>p.id===LIVE.shown)){show();}
+      const rs=await api.liveReactions(ev,LIVE.since);rs.forEach(r=>{if(LIVE.seen.has(r.id))return;LIVE.seen.add(r.id);LIVE.since=r.created_at;floatEmoji(r.emoji);});
+    }catch(x){}strip();};
+  LIVE.poll=setInterval(poll,3000);LIVE.spin=setInterval(()=>{if(!LIVE||LIVE.posts.length<2)return;LIVE.idx=(LIVE.idx+1)%LIVE.posts.length;show();},7000);LIVE.tick=setInterval(()=>{if(!LIVE)return;const now=Date.now();const before=LIVE.posts.length;LIVE.posts=LIVE.posts.filter(p=>new Date(p.expires_at)>now);if(LIVE.posts.length!==before)show();strip();},1000);
+  poll();
+}
+function floatEmoji(e){const box=document.getElementById("lwFloats");if(!box)return;const s=document.createElement("span");s.textContent=e;s.style.left=(10+Math.random()*80)+"%";s.style.fontSize=(48+Math.random()*40)+"px";box.appendChild(s);setTimeout(()=>s.remove(),4200);}
+/* --- the phone side: take a photo, decorate, post --- */
+document.addEventListener("contextmenu",ev=>{if(ev.target&&ev.target.closest&&ev.target.closest(".lw,.lp-mod"))ev.preventDefault();});
+let ED=null;
+async function vPost(id){
+  if(!signedIn()){PENDING_NEXT.set("post-"+id);return `<div class="empty">📸 Sign in to post to the Live Wall. It takes a minute: type your email and we'll send you a code.<br><br><a class="btn primary" href="#signin">Sign in</a></div>`;}
+  const dt=await api.getEvent(id);if(!dt)return `<div class="empty">That event is not available. Open your invite link first.</div>`;
+  const e=dt.ev;S.detail=dt;if(!canManage(e))e.cohost=await api.amCohost(id);
+  const ok=await api.liveCanPost(id);
+  if(!ok)return `<p class="back"><a href="#event-${e.id}">Event page</a></p><div class="empty">The Live Wall is open to ticket holders during the event.${e.tickets_on&&!S.myTicket?`<br><br><a class="btn primary" href="#event-${e.id}">Get your ticket</a>`:""}</div>`;
+  let h=`<p class="back"><a href="#event-${e.id}">Event page</a></p><div class="head"><h2>📸 Live Wall</h2><p>Post a funny photo to the big screen at <b>${esc(e.title)}</b>. It shows for 5 minutes, then it's deleted for good.</p></div>
+  <section class="panel" id="lpPick"><div class="row"><button class="btn primary" data-act="lp-camera">📷 Take a photo</button><button class="btn" data-act="lp-gallery">🖼️ Choose from gallery</button></div>
+  <input type="file" id="lpCam" accept="image/*" capture="environment" hidden><input type="file" id="lpGal" accept="image/*" hidden></section>
+  <section class="panel lp-edit" id="lpEdit" hidden><canvas id="lpCanvas" aria-label="Your photo with frame and stickers"></canvas><p class="muted small">Tap a sticker to add it, then drag it where you want. Everything is optional.</p>
+  <div class="lp-row"><b>Frame</b><div class="chips">${FRAMES.map(f=>`<button class="chip${f[0]==="none"?" on":""}" data-act="lp-frame" data-f="${f[0]}">${f[1]}</button>`).join("")}</div></div>
+  <div class="lp-row"><b>Stickers</b><div class="lp-stickers">${STICKERS.map(x=>`<button data-act="lp-sticker" data-s="${x}" aria-label="Add ${x}">${x}</button>`).join("")}<button class="btn small ghost" data-act="lp-undo">Undo sticker</button></div></div>
+  <label class="f">Caption (optional)<input id="lpCap" maxlength="60" placeholder="e.g. When the chicken is finally ready 🍗"></label>
+  <div class="row"><button class="btn primary" data-act="lp-post" id="lpPostBtn">Post to the screen</button><button class="btn ghost" data-act="lp-reset">Start again</button></div></section>
+  <section class="panel"><h3>React on the screen</h3><div class="lp-react">${LIVE_EMOJI.map(x=>`<button data-act="lp-react" data-e="${x}" data-id="${e.id}" aria-label="React ${x}">${x}</button>`).join("")}</div></section>`;
+  if(canCheckin(e)){const ps=await api.liveFeed(e.id);h+=`<section class="panel"><div class="row between"><h3>On the screen now (${ps.length})</h3><a class="btn small" href="#live-${e.id}">Open the screen</a></div>${ps.length?`<div class="lp-mod">${ps.map(p=>`<div><img src="${esc(p.url)}" alt="" draggable="false"><span class="small">${esc(p.name||"")}</span><button class="btn small ghost" data-act="lp-remove" data-id="${p.id}">Remove</button></div>`).join("")}</div>`:`<p class="muted small">Nothing on the wall right now.</p>`}<p class="muted small">Only you and your co-hosts see this list.</p></section>`;}
+  ED={ev:e.id,title:e.title,img:null,frame:"none",stickers:[],drag:null};
+  return h;
+}
+function edLoad(file){if(!file)return;const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{ED.img=im;ED.stickers=[];document.getElementById("lpEdit").hidden=false;document.getElementById("lpPick").hidden=true;edBind();edDraw();};im.src=fr.result;};fr.readAsDataURL(file);}
+function edLayout(){const im=ED.img,max=1080,sc=Math.min(1,max/Math.max(im.width,im.height));const w=Math.round(im.width*sc),h=Math.round(im.height*sc);const u=Math.round(Math.max(w,h)*0.035);
+  if(ED.frame==="polaroid")return {W:w+2*u,H:h+u+Math.round(u*4.2),x:u,y:u,w,h,u};
+  if(ED.frame==="none")return {W:w,H:h,x:0,y:0,w,h,u};
+  return {W:w+2*u,H:h+2*u,x:u,y:u,w,h,u};}
+function edDraw(){const c=document.getElementById("lpCanvas");if(!c||!ED||!ED.img)return;const L=edLayout(),x=c.getContext("2d");c.width=L.W;c.height=L.H;const u=L.u,f=ED.frame;
+  if(f==="xmas"){const st=u*1.4;for(let i=-L.H;i<L.W+L.H;i+=st){x.fillStyle=Math.round(i/st)%2?"#ffffff":"#C8102E";x.beginPath();x.moveTo(i,0);x.lineTo(i+st,0);x.lineTo(i+st-L.H,L.H);x.lineTo(i-L.H,L.H);x.fill();}}
+  else if(f==="party"){x.fillStyle="#141414";x.fillRect(0,0,L.W,L.H);const cols=["#FF4D4D","#FFD23F","#3BCEAC","#5B8CFF","#F78FB3"];for(let i=0;i<140;i++){x.fillStyle=cols[i%5];x.beginPath();x.arc(((i*97)%L.W),((i*53)%L.H),u*0.28,0,7);x.fill();}}
+  else if(f==="polaroid"){x.fillStyle="#fbfbf8";x.fillRect(0,0,L.W,L.H);}
+  else if(f==="revelup"){x.fillStyle="#0A0A0A";x.fillRect(0,0,L.W,L.H);x.fillStyle="#D62828";x.fillRect(0,L.H-u*0.35,L.W,u*0.35);}
+  x.drawImage(ED.img,L.x,L.y,L.w,L.h);
+  if(f==="xmas"||f==="party"){const t=f==="xmas"?"Merry Christmas 🎄":"PARTY TIME 🎉";x.font=`800 ${Math.round(u*1.25)}px Poppins, Arial, sans-serif`;const tw=x.measureText(t).width;x.fillStyle=f==="xmas"?"#C8102E":"#0A0A0A";const bx=(L.W-tw)/2-u*0.6;x.fillRect(bx,L.y+u*0.4,tw+u*1.2,u*1.7);x.fillStyle="#fff";x.textBaseline="middle";x.fillText(t,bx+u*0.6,L.y+u*1.25);}
+  if(f==="polaroid"){x.fillStyle="#222";x.font=`600 ${Math.round(u*1.3)}px "Segoe Print", "Bradley Hand", cursive`;x.textAlign="center";x.textBaseline="middle";x.fillText(ED.title.slice(0,40),L.W/2,L.y+L.h+u*2.1);x.textAlign="left";}
+  if(f==="revelup"){x.font=`800 ${Math.round(u*1.1)}px Poppins, Arial, sans-serif`;x.textBaseline="middle";const t1="Revel",t2="Up";const w1=x.measureText(t1).width;x.fillStyle="#fff";x.fillText(t1,L.W-u*0.8-w1-x.measureText(t2).width,L.y+L.h-u*1.1);x.fillStyle="#FF4D4D";x.fillText(t2,L.W-u*0.8-x.measureText(t2).width,L.y+L.h-u*1.1);}
+  ED.stickers.forEach(s=>{x.font=`${s.size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;x.textAlign="center";x.textBaseline="middle";x.fillText(s.e,s.x,s.y);});x.textAlign="left";
+  const cap=(document.getElementById("lpCap")||{}).value||"";if(cap.trim()){let fs=Math.round(L.w/12);x.font=`900 ${fs}px Impact, "Arial Black", sans-serif`;while(x.measureText(cap.toUpperCase()).width>L.w*0.92&&fs>18){fs-=2;x.font=`900 ${fs}px Impact, "Arial Black", sans-serif`;}x.textAlign="center";x.textBaseline="alphabetic";x.lineJoin="round";x.lineWidth=Math.max(3,fs/7);x.strokeStyle="#000";x.fillStyle="#fff";const ty=L.y+L.h-fs*0.45;x.strokeText(cap.toUpperCase(),L.x+L.w/2,ty);x.fillText(cap.toUpperCase(),L.x+L.w/2,ty);x.textAlign="left";}
+}
+function edBind(){const c=document.getElementById("lpCanvas");if(!c||c.dataset.bound)return;c.dataset.bound="1";
+  const pt=ev=>{const r=c.getBoundingClientRect();return {x:(ev.clientX-r.left)*c.width/r.width,y:(ev.clientY-r.top)*c.height/r.height};};
+  c.addEventListener("pointerdown",ev=>{const p=pt(ev);let best=-1,bd=1e9;ED.stickers.forEach((s,i)=>{const d=Math.hypot(s.x-p.x,s.y-p.y);if(d<s.size&&d<bd){bd=d;best=i;}});if(best>=0){ED.drag=best;c.setPointerCapture(ev.pointerId);ev.preventDefault();}});
+  c.addEventListener("pointermove",ev=>{if(ED.drag==null)return;const p=pt(ev);const s=ED.stickers[ED.drag];s.x=p.x;s.y=p.y;edDraw();});
+  const end=()=>{ED.drag=null;};c.addEventListener("pointerup",end);c.addEventListener("pointercancel",end);
+  const cap=document.getElementById("lpCap");if(cap)cap.addEventListener("input",edDraw);}
 let SCAN=null,JSQR=null;
 function loadJsQR(){if(window.jsQR)return Promise.resolve(window.jsQR);if(JSQR)return JSQR;JSQR=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";sc.onload=()=>ok(window.jsQR);sc.onerror=()=>{JSQR=null;no(new Error("Couldn't load the QR scanner. Check your internet."));};document.head.appendChild(sc);});return JSQR;}
 // one QR reader that works everywhere: the phone's own (Android Chrome) or a built-in one (iPhone and others)
@@ -741,6 +837,7 @@ async function render(){
   const pend=PENDING.get();
   const pl=PENDING_LINK.get();if(signedIn()&&pl&&!r.startsWith("e-")){PENDING_LINK.set("");location.hash="#e-"+pl;return;}
   if(!r.startsWith("checkin-")&&r!=="scan")stopScan();
+  if(!r.startsWith("live-"))stopLive();
   const nx=PENDING_NEXT.get();if(signedIn()&&nx&&r!==nx){PENDING_NEXT.set("");location.hash="#"+nx;return;}
   if(signedIn()&&pend&&api.hasComms&&!r.startsWith("join-")){try{const j=await joinWith(pend);toast(`Welcome to ${j.name}! Their events are now in your list.`);}catch(e){PENDING.set("");toast(e.message);}}
   renderNav(r);
@@ -752,7 +849,7 @@ async function render(){
     if(r==="watch")h=await vWatch();else if(r==="plan")h=await vPlan();else if(r==="menu")h=await vMenu();else if(r==="admin")h=await vAdmin();else if(r==="owner")h=await vOwner();
     else if(r==="create")h=vCreate();else if(r==="signin")h=vSignin();else if(r==="privacy")h=vPrivacy();else if(r==="past")h=await vPast();else if(r==="communities")h=await vCommunities();
     else if(r.startsWith("community-"))h=await vCommunity(r.slice(10));else if(r.startsWith("album-"))h=await vAlbum(r.slice(6));else if(r.startsWith("join-"))h=vJoin(r.slice(5));
-    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("e-"))h=await vInvite(r.slice(2));else if(r.startsWith("ticket-"))h=await vTicket(r.slice(7));else if(r.startsWith("checkin-"))h=await vCheckin(r.slice(8));else if(r==="people")h=await vPeople();else if(r==="scan")h=vScan();else if(r.startsWith("connect-"))h=await vConnect(r.slice(8));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));
+    else if(r.startsWith("event-"))h=await vEvent(r.slice(6));else if(r.startsWith("e-"))h=await vInvite(r.slice(2));else if(r.startsWith("ticket-"))h=await vTicket(r.slice(7));else if(r.startsWith("checkin-"))h=await vCheckin(r.slice(8));else if(r==="people")h=await vPeople();else if(r==="scan")h=vScan();else if(r.startsWith("connect-"))h=await vConnect(r.slice(8));else if(r.startsWith("manage-"))h=await vManage(r.slice(7));else if(r.startsWith("live-"))h=await vLiveScreen(r.slice(5));else if(r.startsWith("post-"))h=await vPost(r.slice(5));
     else h=await vEvents();
     clearTimeout(slow);if(my!==seq)return;app.innerHTML=h;
   }catch(err){clearTimeout(slow);if(my!==seq)return;app.innerHTML=`<div class="empty">Something went wrong: ${esc(err.message||err)}<br><br><a class="btn" href="#events">Back to events</a></div>`;}
@@ -810,6 +907,17 @@ document.addEventListener("click",e=>{
       if(failed)toast(`Saved ${photos.length-failed} photos. ${failed} couldn't be downloaded.`);},`Saved ${photos.length} photos as a zip in your Downloads folder.`).then(()=>{b.disabled=false;b.textContent=lbl;});}
   else if(a==="ics"){const e0=S.detail&&S.detail.ev;if(e0)icsDownload(e0);}
   else if(a==="owner-refresh"){render();}
+  else if(a==="lw-full"){const el=document.getElementById("lw");try{(document.fullscreenElement?document.exitFullscreen():el.requestFullscreen()).catch(()=>{});}catch(x){}}
+  else if(a==="lp-camera"){document.getElementById("lpCam").click();}
+  else if(a==="lp-gallery"){document.getElementById("lpGal").click();}
+  else if(a==="lp-frame"){ED.frame=b.dataset.f;document.querySelectorAll('[data-act="lp-frame"]').forEach(x=>x.classList.toggle("on",x===b));edDraw();}
+  else if(a==="lp-sticker"){if(!ED||!ED.img)return;const L=edLayout();const n=ED.stickers.length;ED.stickers.push({e:b.dataset.s,x:L.x+L.w*(0.3+0.4*((n*37)%10)/10),y:L.y+L.h*(0.3+0.3*((n*53)%10)/10),size:Math.round(L.w/6)});edDraw();}
+  else if(a==="lp-undo"){if(ED&&ED.stickers.length){ED.stickers.pop();edDraw();}}
+  else if(a==="lp-reset"){render();}
+  else if(a==="lp-post"){const c=document.getElementById("lpCanvas");if(!c||!ED||!ED.img)return;b.disabled=true;b.textContent="Posting…";
+    run(async()=>{const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));await api.livePost(ED.ev,blob);render();},"It's on the big screen! 🎉 It disappears in 5 minutes.").then(()=>{if(b.isConnected){b.disabled=false;b.textContent="Post to the screen";}});}
+  else if(a==="lp-react"){api.liveReact(id,b.dataset.e).then(()=>{b.classList.add("pop");setTimeout(()=>b.classList.remove("pop"),400);}).catch(x=>toast(x.message||String(x)));}
+  else if(a==="lp-remove"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again";return;}run(async()=>{await api.liveRemove(id);render();},"Removed from the screen and deleted.");}
   else if(a==="my-code"){if(!signedIn()){go("signin");return;}run(showMyCode);}
   else if(a==="go-scan"){closeDlg();go("scan");}
   else if(a==="conn-remove"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again";return;}run(async()=>{await api.removeConnection(id);await render();},"Connection removed.");}
@@ -831,6 +939,7 @@ document.addEventListener("click",e=>{
   else if(a==="report-close"){run(async()=>{await api.closeReport(id);await render();},"Report closed.");}
   else if(a==="cancel-event"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to confirm cancelling";return;}run(async()=>{await api.setEventStatus(id,"removed");go("events");},"Event cancelled.");}
 });
+document.addEventListener("change",ev=>{const t=ev.target;if(t&&(t.id==="lpCam"||t.id==="lpGal")&&t.files&&t.files[0]){edLoad(t.files[0]);t.value="";}});
 document.addEventListener("change",e=>{
   const t=e.target;if(!t||t.id!=="albumFile")return;
   const files=[...(t.files||[])];if(!files.length)return;

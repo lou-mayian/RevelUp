@@ -313,3 +313,50 @@ footer{color:var(--muted);font-size:.84rem;padding:0 0 24px}
 .oe a{color:inherit}
 .tiles .tile span{display:block;margin-top:2px}
 .row.wrap{flex-wrap:wrap}
+
+/* ---------- Live Wall: big screen ---------- */
+body.live-mode .topbar,body.live-mode .bottombar,body.live-mode #desknav{display:none!important}
+body.live-mode{background:#0A0A0A}
+body.live-mode main.wrap{max-width:none;padding:0;margin:0}
+.lw{position:fixed;inset:0;display:grid;grid-template-columns:1fr minmax(260px,24vw);background:#0A0A0A;color:#fff;z-index:50}
+.lw-stage{position:relative;overflow:hidden;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2a0b0b,#0A0A0A 70%)}
+.lw-stage img{max-width:94%;max-height:90vh;object-fit:contain;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);user-select:none;-webkit-user-drag:none;pointer-events:none}
+.lw-stage img.in{animation:lwIn .6s cubic-bezier(.2,.9,.3,1.3)}
+@keyframes lwIn{from{transform:scale(.7) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+.lw-empty{display:flex;flex-direction:column;gap:12px;text-align:center;padding:24px}
+.lw-empty b{font:800 clamp(28px,4vw,56px) Poppins,Inter,sans-serif}
+.lw-empty span{font-size:clamp(16px,1.8vw,26px);color:#cfcfcf}
+.lw-by{position:absolute;left:24px;bottom:20px;font:700 clamp(16px,1.6vw,26px) Inter,sans-serif;background:rgba(0,0,0,.55);padding:8px 16px;border-radius:999px}
+.lw-by:empty{display:none}
+.lw-floats{position:absolute;inset:0;pointer-events:none}
+.lw-floats span{position:absolute;bottom:-60px;animation:lwFloat 4s ease-out forwards}
+@keyframes lwFloat{0%{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1}100%{transform:translateY(-95vh) scale(1.2);opacity:0}}
+.lw-side{display:flex;flex-direction:column;align-items:center;gap:10px;padding:24px 18px;border-left:3px solid #D62828;background:#111;overflow:auto}
+.lw-logo{font:800 26px Poppins,Inter,sans-serif}.lw-logo span{color:#FF4D4D}
+.lw-title{font-size:16px;color:#cfcfcf;text-align:center}
+.lw-qr{background:#fff;padding:10px;border-radius:14px;width:min(100%,260px)}.lw-qr svg{display:block;width:100%;height:auto}
+.lw-cta{font:800 20px Poppins,Inter,sans-serif;text-align:center}
+.lw-note,.lw-count{font-size:13px;color:#a9a9a9;text-align:center}
+.lw-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
+.lw-th{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;opacity:.6;border:2px solid transparent}
+.lw-th.on{opacity:1;border-color:#FF4D4D}
+.lw-th img{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.lw-th span{position:absolute;right:3px;bottom:3px;font-size:11px;background:rgba(0,0,0,.7);padding:1px 5px;border-radius:6px}
+.lw-tools{margin-top:auto;display:flex;gap:8px}
+.lw-tools .btn{background:#222;color:#fff;border-color:#333}
+@media (max-width:760px){.lw{grid-template-columns:1fr;grid-template-rows:1fr auto}.lw-side{border-left:0;border-top:3px solid #D62828;flex-direction:row;flex-wrap:wrap;justify-content:center}.lw-qr{width:120px}.lw-strip{display:none}}
+
+/* ---------- Live Wall: phone editor ---------- */
+.lp-edit canvas{width:100%;height:auto;border-radius:12px;display:block;touch-action:none;background:#111}
+.lp-row{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.lp-stickers{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lp-stickers button{font-size:26px;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+.lp-react{display:flex;gap:10px;flex-wrap:wrap}
+.lp-react button{font-size:34px;width:60px;height:60px;border-radius:50%;border:1px solid var(--line);background:var(--bg);cursor:pointer;transition:transform .15s}
+.lp-react button.pop{transform:scale(1.35)}
+.lp-mod{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
+.lp-mod div{display:flex;flex-direction:column;gap:4px}
+.lp-mod img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;pointer-events:none}
+.chip.on{background:var(--ink);color:var(--bg)}
+.lw-empty[hidden],.lw-stage img[hidden]{display:none!important}
+.lw-stage>.lw-empty,.lw-stage>img{grid-area:1/1}

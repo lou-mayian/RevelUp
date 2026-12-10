@@ -360,3 +360,5 @@ body.live-mode main.wrap{max-width:none;padding:0;margin:0}
 .chip.on{background:var(--ink);color:var(--bg)}
 .lw-empty[hidden],.lw-stage img[hidden]{display:none!important}
 .lw-stage>.lw-empty,.lw-stage>img{grid-area:1/1}
+.lp-check{display:flex;gap:8px;align-items:center;margin:10px 0;font-size:15px}
+.lp-check input{width:20px;height:20px}

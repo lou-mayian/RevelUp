@@ -165,8 +165,8 @@ function demoApi(){
     async listTickets(id){return tickets.filter(t=>t.event_id===id).map(t=>Object.assign({},t,{name:name(t.user_id)}));},
     async checkIn(id,code,undo){const t=tickets.find(x=>x.event_id===id&&x.code===String(code).trim().toUpperCase());if(!t)throw new Error("No ticket with that number for this event");if(t.status!=="active")throw new Error("This ticket was cancelled");const was=t.checked_in_at;t.checked_in_at=undo?null:(t.checked_in_at||new Date().toISOString());return {code:t.code,name:name(t.user_id),guests:t.guests,food:t.food,status:t.status,checked_in_at:t.checked_in_at,already:!!was&&!undo};},
     async liveCanPost(ev){return !!S.user;},
-    async livePost(ev,blob){if(livePosts.some(p=>p.user_id===S.user.id&&Date.now()-p.at<15000))throw new Error("Nice one! Wait a few seconds before posting again");livePosts.push({id:uid("lp"),event_id:ev,user_id:S.user.id,url:URL.createObjectURL(blob),at:Date.now()});},
-    async liveFeed(ev){const now=Date.now();livePosts=livePosts.filter(p=>now-p.at<300000);return livePosts.filter(p=>p.event_id===ev).map(p=>({id:p.id,url:p.url,created_at:new Date(p.at).toISOString(),expires_at:new Date(p.at+300000).toISOString(),mine:S.user&&p.user_id===S.user.id,name:name(p.user_id)}));},
+    async livePost(ev,blob,showName){if(livePosts.some(p=>p.user_id===S.user.id&&Date.now()-p.at<15000))throw new Error("Nice one! Wait a few seconds before posting again");livePosts.push({id:uid("lp"),event_id:ev,user_id:S.user.id,url:URL.createObjectURL(blob),at:Date.now(),show:!!showName});},
+    async liveFeed(ev){const now=Date.now();livePosts=livePosts.filter(p=>now-p.at<300000);return livePosts.filter(p=>p.event_id===ev).map(p=>({id:p.id,url:p.url,created_at:new Date(p.at).toISOString(),expires_at:new Date(p.at+300000).toISOString(),mine:S.user&&p.user_id===S.user.id,name:name(p.user_id),show:!!p.show}));},
     async liveReactions(ev,since){return liveReacts.filter(r=>r.event_id===ev&&r.created_at>since);},
     async liveReact(ev,e){liveReacts.push({id:uid("r"),event_id:ev,emoji:e,created_at:new Date().toISOString()});},
     async liveRemove(id){livePosts=livePosts.filter(p=>p.id!==id);},
@@ -271,8 +271,8 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async listTickets(id){const {data,error}=await sb.from("tickets").select("*, profiles(name)").eq("event_id",id).order("created_at");if(error)fail(error);return (data||[]).map(t=>Object.assign(t,{name:(t.profiles&&t.profiles.name)||""}));},
     async checkIn(id,code,undo){const {data,error}=await sb.rpc("check_in",{ev:id,ticket_code:code,undo:!!undo});if(error)fail(error);return data&&data[0];},
     async liveCanPost(ev){if(!S.user)return false;const {data,error}=await sb.rpc("live_can_post",{ev});return !error&&!!data;},
-    async livePost(ev,blob){const path=`${S.user.id}/${ev}-${Date.now()}.jpg`;const up=await sb.storage.from("live").upload(path,blob,{contentType:"image/jpeg",upsert:false});if(up.error)fail(up.error);const {error}=await sb.rpc("live_post",{ev,file_path:path});if(error)fail(error);},
-    async liveFeed(ev){const {data,error}=await sb.from("live_posts").select("id,path,created_at,expires_at,user_id,profiles(name)").eq("event_id",ev).order("created_at");if(error)fail(error);const list=data||[];const need=list.filter(p=>!LIVE_URLS[p.id]);if(need.length){const r=await sb.storage.from("live").createSignedUrls(need.map(p=>p.path),600);(r.data||[]).forEach((x,i)=>{if(x.signedUrl)LIVE_URLS[need[i].id]=x.signedUrl;});}return list.map(p=>({id:p.id,url:LIVE_URLS[p.id]||"",created_at:p.created_at,expires_at:p.expires_at,mine:S.user&&p.user_id===S.user.id,name:(p.profiles&&p.profiles.name)||""})).filter(p=>p.url);},
+    async livePost(ev,blob,showName){const path=`${S.user.id}/${ev}-${Date.now()}.jpg`;const up=await sb.storage.from("live").upload(path,blob,{contentType:"image/jpeg",upsert:false});if(up.error)fail(up.error);const {error}=await sb.rpc("live_post",{ev,file_path:path,show_name:!!showName});if(error)fail(error);},
+    async liveFeed(ev){const {data,error}=await sb.from("live_posts").select("id,path,created_at,expires_at,user_id,show_name,profiles(name)").eq("event_id",ev).order("created_at");if(error)fail(error);const list=data||[];const need=list.filter(p=>!LIVE_URLS[p.id]);if(need.length){const r=await sb.storage.from("live").createSignedUrls(need.map(p=>p.path),600);(r.data||[]).forEach((x,i)=>{if(x.signedUrl)LIVE_URLS[need[i].id]=x.signedUrl;});}return list.map(p=>({id:p.id,url:LIVE_URLS[p.id]||"",created_at:p.created_at,expires_at:p.expires_at,mine:S.user&&p.user_id===S.user.id,name:(p.profiles&&p.profiles.name)||"",show:!!p.show_name})).filter(p=>p.url);},
     async liveReactions(ev,since){const {data}=await sb.from("live_reactions").select("id,emoji,created_at").eq("event_id",ev).gt("created_at",since).order("created_at");return data||[];},
     async liveReact(ev,e){const {error}=await sb.rpc("live_react",{ev,e});if(error)fail(error);},
     async liveRemove(id){const {error}=await sb.rpc("live_remove",{pid:id});if(error)fail(error);},
@@ -574,7 +574,7 @@ function startLive(ev){
   const show=()=>{if(!LIVE)return;const img=document.getElementById("lwImg"),by=document.getElementById("lwBy"),empty=document.getElementById("lwEmpty");if(!img)return stopLive();
     const ps=LIVE.posts;if(!ps.length){img.hidden=true;by.textContent="";empty.hidden=false;LIVE.shown=null;return;}
     empty.hidden=true;if(LIVE.idx>=ps.length)LIVE.idx=0;const p=ps[LIVE.idx];if(LIVE.shown!==p.id){img.classList.remove("in");img.src=p.url;img.hidden=false;void img.offsetWidth;img.classList.add("in");LIVE.shown=p.id;}
-    by.textContent=p.name?`📸 ${p.name}`:"";};
+    by.textContent=p.show&&p.name?`📸 ${p.name}`:"";};
   const strip=()=>{const el=document.getElementById("lwStrip"),c=document.getElementById("lwCount");if(!el)return;const now=Date.now();
     c.textContent=LIVE.posts.length?`${LIVE.posts.length} photo${LIVE.posts.length>1?"s":""} on the wall`:"";
     el.innerHTML=LIVE.posts.map((p,i)=>{const left=Math.max(0,Math.round((new Date(p.expires_at)-now)/1000));return `<div class="lw-th${i===LIVE.idx?" on":""}"><img src="${esc(p.url)}" alt="" draggable="false">${LW_TIMERS()?`<span>${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}</span>`:""}</div>`;}).join("");};
@@ -604,6 +604,7 @@ async function vPost(id){
   <div class="lp-row"><b>Frame</b><div class="chips">${FRAMES.map(f=>`<button class="chip${f[0]==="none"?" on":""}" data-act="lp-frame" data-f="${f[0]}">${f[1]}</button>`).join("")}</div></div>
   <div class="lp-row"><b>Stickers</b><div class="lp-stickers">${STICKERS.map(x=>`<button data-act="lp-sticker" data-s="${x}" aria-label="Add ${x}">${x}</button>`).join("")}<button class="btn small ghost" data-act="lp-undo">Undo sticker</button></div></div>
   <label class="f">Caption (optional)<input id="lpCap" maxlength="60" placeholder="e.g. When the chicken is finally ready 🍗"></label>
+  <label class="lp-check"><input type="checkbox" id="lpShowName"> Show my name on the screen</label>
   <div class="row"><button class="btn primary" data-act="lp-post" id="lpPostBtn">Post to the screen</button><button class="btn ghost" data-act="lp-reset">Start again</button></div></section>
   <section class="panel"><h3>React on the screen</h3><div class="lp-react">${LIVE_EMOJI.map(x=>`<button data-act="lp-react" data-e="${x}" data-id="${e.id}" aria-label="React ${x}">${x}</button>`).join("")}</div></section>`;
   if(canCheckin(e)){const ps=await api.liveFeed(e.id);h+=`<section class="panel"><div class="row between"><h3>On the screen now (${ps.length})</h3><a class="btn small" href="#live-${e.id}">Open the screen</a></div>${ps.length?`<div class="lp-mod">${ps.map(p=>`<div><img src="${esc(p.url)}" alt="" draggable="false"><span class="small">${esc(p.name||"")}</span><button class="btn small ghost" data-act="lp-remove" data-id="${p.id}">Remove</button></div>`).join("")}</div>`:`<p class="muted small">Nothing on the wall right now.</p>`}<p class="muted small">Only you and your co-hosts see this list.</p></section>`;}
@@ -918,7 +919,7 @@ document.addEventListener("click",e=>{
   else if(a==="lp-undo"){if(ED&&ED.stickers.length){ED.stickers.pop();edDraw();}}
   else if(a==="lp-reset"){render();}
   else if(a==="lp-post"){const c=document.getElementById("lpCanvas");if(!c||!ED||!ED.img)return;b.disabled=true;b.textContent="Posting…";
-    run(async()=>{const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));await api.livePost(ED.ev,blob);render();},"It's on the big screen! 🎉 It disappears in 5 minutes.").then(()=>{if(b.isConnected){b.disabled=false;b.textContent="Post to the screen";}});}
+    run(async()=>{const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));await api.livePost(ED.ev,blob,(document.getElementById("lpShowName")||{}).checked);render();},"It's on the big screen! 🎉 It disappears in 5 minutes.").then(()=>{if(b.isConnected){b.disabled=false;b.textContent="Post to the screen";}});}
   else if(a==="lp-react"){api.liveReact(id,b.dataset.e).then(()=>{b.classList.add("pop");setTimeout(()=>b.classList.remove("pop"),400);}).catch(x=>toast(x.message||String(x)));}
   else if(a==="lp-remove"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again";return;}run(async()=>{await api.liveRemove(id);render();},"Removed from the screen and deleted.");}
   else if(a==="my-code"){if(!signedIn()){go("signin");return;}run(showMyCode);}

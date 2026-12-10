@@ -553,6 +553,7 @@ async function startConnectScan(){
 }
 /* ===================== Live Wall ===================== */
 const LIVE_URLS={};let LIVE=null;
+const LW_TIMERS=()=>{try{return localStorage.getItem("lwTimers")==="1";}catch(x){return false;}};
 const LIVE_EMOJI=["😂","❤️","🔥","👏","🎄"];
 const STICKERS=["😂","🤪","😎","🥳","🎄","🎅","🔥","❤️","👑","⭐","🎉","🍗"];
 const FRAMES=[["none","No frame"],["xmas","🎄 Christmas"],["party","🎉 Party"],["polaroid","📸 Polaroid"],["revelup","🐾 RevelUp"]];
@@ -564,8 +565,8 @@ async function vLiveScreen(id){
   const url=location.origin+location.pathname+"#post-"+e.id;
   setTimeout(()=>startLive(e.id),30);
   return `<div class="lw" id="lw"><div class="lw-stage" id="lwStage"><div class="lw-empty" id="lwEmpty"><b>📸 The Live Wall is ready</b><span>Scan the code and post the funniest photo of the night!</span></div><img id="lwImg" alt="" draggable="false" hidden><div class="lw-by" id="lwBy"></div><div class="lw-floats" id="lwFloats" aria-hidden="true"></div></div>
-  <aside class="lw-side"><div class="lw-logo">Revel<span>Up</span> Live</div><div class="lw-title">${esc(e.title)}</div><div class="lw-qr">${qrSvg(url)}</div><div class="lw-cta">Scan to post a funny photo 📸</div><div class="lw-note">Photos disappear after 5 minutes</div><div class="lw-count" id="lwCount"></div><div class="lw-strip" id="lwStrip"></div>
-  <div class="lw-tools"><button class="btn small" data-act="lw-full">Full screen</button><a class="btn small ghost" href="#event-${e.id}">Exit</a></div></aside></div>`;
+  <aside class="lw-side"><div class="lw-logo">Revel<span>Up</span> Live</div><div class="lw-title">${esc(e.title)}</div><div class="lw-qr">${qrSvg(url)}</div><div class="lw-cta">Scan to post a funny photo 📸</div><div class="lw-note">Photos disappear after a few minutes</div><div class="lw-count" id="lwCount"></div><div class="lw-strip" id="lwStrip"></div>
+  <div class="lw-tools"><button class="btn small" data-act="lw-full">Full screen</button><button class="btn small" data-act="lw-timers" id="lwTimersBtn">${LW_TIMERS()?"Hide timers":"Show timers"}</button><a class="btn small ghost" href="#event-${e.id}">Exit</a></div></aside></div>`;
 }
 function startLive(ev){
   stopLive();if(route()!=="live-"+ev)return;document.body.classList.add("live-mode");
@@ -576,7 +577,7 @@ function startLive(ev){
     by.textContent=p.name?`📸 ${p.name}`:"";};
   const strip=()=>{const el=document.getElementById("lwStrip"),c=document.getElementById("lwCount");if(!el)return;const now=Date.now();
     c.textContent=LIVE.posts.length?`${LIVE.posts.length} photo${LIVE.posts.length>1?"s":""} on the wall`:"";
-    el.innerHTML=LIVE.posts.map((p,i)=>{const left=Math.max(0,Math.round((new Date(p.expires_at)-now)/1000));return `<div class="lw-th${i===LIVE.idx?" on":""}"><img src="${esc(p.url)}" alt="" draggable="false"><span>${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}</span></div>`;}).join("");};
+    el.innerHTML=LIVE.posts.map((p,i)=>{const left=Math.max(0,Math.round((new Date(p.expires_at)-now)/1000));return `<div class="lw-th${i===LIVE.idx?" on":""}"><img src="${esc(p.url)}" alt="" draggable="false">${LW_TIMERS()?`<span>${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}</span>`:""}</div>`;}).join("");};
   const poll=async()=>{if(!LIVE)return;try{const ps=await api.liveFeed(ev);const now=Date.now();const fresh=ps.filter(p=>new Date(p.expires_at)>now);
       const newOnes=fresh.filter(p=>!LIVE.posts.some(q=>q.id===p.id));LIVE.posts=fresh;
       if(newOnes.length){LIVE.idx=fresh.findIndex(p=>p.id===newOnes[newOnes.length-1].id);show();}
@@ -909,6 +910,7 @@ document.addEventListener("click",e=>{
   else if(a==="ics"){const e0=S.detail&&S.detail.ev;if(e0)icsDownload(e0);}
   else if(a==="owner-refresh"){render();}
   else if(a==="lw-full"){const el=document.getElementById("lw");try{(document.fullscreenElement?document.exitFullscreen():el.requestFullscreen()).catch(()=>{});}catch(x){}}
+  else if(a==="lw-timers"){try{localStorage.setItem("lwTimers",LW_TIMERS()?"0":"1");}catch(x){}b.textContent=LW_TIMERS()?"Hide timers":"Show timers";}
   else if(a==="lp-camera"){document.getElementById("lpCam").click();}
   else if(a==="lp-gallery"){document.getElementById("lpGal").click();}
   else if(a==="lp-frame"){ED.frame=b.dataset.f;document.querySelectorAll('[data-act="lp-frame"]').forEach(x=>x.classList.toggle("on",x===b));edDraw();}

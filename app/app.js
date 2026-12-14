@@ -114,7 +114,7 @@ function demoApi(){
   const name=id=>id===(S.user&&S.user.id)?(myName()||"You"):id==="host-zara"?"Zara":(people[id]||{}).name||"Someone";
   const hue=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.hue||200):id==="host-zara"?300:(people[id]||{}).hue||200;
   const sub=id=>id===(S.user&&S.user.id)?(S.profile&&S.profile.suburb||""):(people[id]||{}).suburb||"";
-  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[],codes={},conns=[],shares={},livePosts=[],liveReacts=[];const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
+  const commName=id=>(comms.find(c=>c.id===id)||{}).name||"";const iAmIn=cid=>!!(S.user&&members.some(m=>m.community_id===cid&&m.user_id===S.user.id));let tickets=[],access=[],codes={},conns=[],shares={},livePosts=[],liveReacts=[],liveCfg={};const visible=e=>e.vis==='public'||isAdmin()||!!(S.user&&(e.host_id===S.user.id||(e.vis==='link'?access.includes(e.id+":"+S.user.id):(e.community_id?iAmIn(e.community_id):true))));
   const norm=e=>{const rs=rsvps.filter(r=>r.event_id===e.id);const map=r=>({user_id:r.user_id,name:name(r.user_id),hue:hue(r.user_id),suburb:sub(r.user_id),avatar_path:r.user_id===(S.user&&S.user.id)&&S.profile?S.profile.avatar_path||"":""});const mine=S.user?rs.find(r=>r.user_id===S.user.id):null;return Object.assign({},e,{cover_url:imgUrl(e.cover_path||""),community_name:commName(e.community_id),going:rs.filter(r=>r.status==="going").map(map),interested:rs.filter(r=>r.status==="interested").map(map),my:mine?mine.status:null});};
   const ev=id=>events.find(e=>e.id===id);
   const evTitle=id=>(ev(id)||{}).title||"";
@@ -169,8 +169,13 @@ function demoApi(){
     async livePost(ev,blob,showName){if(livePosts.some(p=>p.user_id===S.user.id&&Date.now()-p.at<15000))throw new Error("Nice one! Wait a few seconds before posting again");livePosts.push({id:uid("lp"),event_id:ev,user_id:S.user.id,url:URL.createObjectURL(blob),at:Date.now(),show:!!showName});},
     async liveFeed(ev){const now=Date.now();livePosts=livePosts.filter(p=>now-p.at<300000);return livePosts.filter(p=>p.event_id===ev).map(p=>({id:p.id,url:p.url,created_at:new Date(p.at).toISOString(),expires_at:new Date(p.at+300000).toISOString(),mine:S.user&&p.user_id===S.user.id,name:name(p.user_id),show:!!p.show}));},
     async liveReactions(ev,since){return liveReacts.filter(r=>r.event_id===ev&&r.created_at>since);},
-    async liveReact(ev,e){liveReacts.push({id:uid("r"),event_id:ev,emoji:e,created_at:new Date().toISOString()});},
+    async liveReact(ev,e){liveReacts.push({id:uid("r"),event_id:ev,emoji:e,post_id:(liveCfg[ev]||{}).current||null,created_at:new Date().toISOString()});},
     async liveRemove(id){livePosts=livePosts.filter(p=>p.id!==id);},
+    async liveConfig(ev){return liveCfg[ev]||{competition:false,top_n:3};},
+    async liveConfigSet(ev,comp,n){liveCfg[ev]=Object.assign(liveCfg[ev]||{},{competition:comp,top_n:n===1?1:3});},
+    async liveShowing(ev,pid){liveCfg[ev]=Object.assign(liveCfg[ev]||{competition:false,top_n:3},{current:pid});},
+    async liveWinners(ev){const c=liveCfg[ev]||{top_n:3};return livePosts.filter(p=>p.event_id===ev).map(p=>({id:p.id,url:p.url,score:liveReacts.filter(r=>r.post_id===p.id).length,name:p.show?name(p.user_id):""})).filter(w=>w.score>0).sort((a,b)=>b.score-a.score).slice(0,c.top_n);},
+    async liveEnd(ev){if(liveCfg[ev])liveCfg[ev].competition=false;},
     async ownerStats(){const t=todayStr();const evs=events.filter(e=>e.status==="live");const act=tickets.filter(x=>x.status==="active");return {as_of:new Date().toISOString(),users:Object.keys(people).length,users_7d:Object.keys(people).length,active_7d:1,events_upcoming:evs.filter(e=>e.date>=t).length,events_past:evs.filter(e=>e.date<t).length,events_waiting:events.filter(e=>e.status==="pending").length,tickets:act.length,people:act.reduce((n,x)=>n+1+x.guests,0),checked_in:act.filter(x=>x.checked_in_at).length,connections:conns.length,photos:0,photos_waiting:0,emails_sent:0,emails_waiting:0,events:evs.map(e=>{const tk=act.filter(x=>x.event_id===e.id);return {id:e.id,title:e.title,date:e.date,start:e.start,vis:e.vis,capacity:e.capacity||0,host:name(e.host_id),tickets:tk.length,people:tk.reduce((n,x)=>n+1+x.guests,0),arrived:tk.filter(x=>x.checked_in_at).reduce((n,x)=>n+1+x.guests,0),going:rsvps.filter(r=>r.event_id===e.id&&r.status==="going").length,photos:0};}),recent_users:Object.keys(people).map(k=>({name:people[k].name||"(no name yet)",email:k+"@demo",joined:new Date().toISOString(),role:"member"}))};},
     async myConnectCode(){codes[S.user.id]=codes[S.user.id]||Math.random().toString(16).slice(2,12).toUpperCase();return codes[S.user.id];},
     async connectPreview(code){const u=Object.keys(codes).find(k=>codes[k]===String(code).toUpperCase());if(!u)return null;return {user_id:u,name:name(u),avatar_path:null,hue:120,already:conns.some(c=>(c.a===u&&c.b===S.user.id)||(c.b===u&&c.a===S.user.id))};},
@@ -278,6 +283,11 @@ const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:
     async liveReactions(ev,since){const {data}=await sb.from("live_reactions").select("id,emoji,created_at").eq("event_id",ev).gt("created_at",since).order("created_at");return data||[];},
     async liveReact(ev,e){const {error}=await sb.rpc("live_react",{ev,e});if(error)fail(error);},
     async liveRemove(id){const {error}=await sb.rpc("live_remove",{pid:id});if(error)fail(error);},
+    async liveConfig(ev){const {data,error}=await sb.rpc("live_config_get",{ev});if(error||!data)return {competition:false,top_n:3};return data;},
+    async liveConfigSet(ev,comp,n){const {error}=await sb.rpc("live_config_set",{ev,comp,n});if(error)fail(error);},
+    async liveShowing(ev,pid){await sb.rpc("live_showing",{ev,pid});},
+    async liveWinners(ev){const {data,error}=await sb.rpc("live_winners",{ev});if(error)fail(error);const list=(data||[]).filter(w=>Number(w.score)>0);if(list.length){const r=await sb.storage.from("live").createSignedUrls(list.map(w=>w.path),600);(r.data||[]).forEach((x,i)=>{list[i].url=x.signedUrl||"";});}return list.map(w=>({id:w.id,url:w.url||"",score:Number(w.score),name:w.name||""}));},
+    async liveEnd(ev){const {error}=await sb.rpc("live_end",{ev});if(error)fail(error);},
     async ownerStats(){const {data,error}=await sb.rpc("owner_stats");if(error)fail(error);return data;},
     async myConnectCode(){const {data,error}=await sb.rpc("my_connect_code");if(error)fail(error);return data;},
     async connectPreview(code){const {data,error}=await sb.rpc("connect_preview",{cd:code});if(error)return null;return (data&&data[0])||null;},
@@ -554,7 +564,8 @@ async function startConnectScan(){
   }catch(err){const m=document.getElementById("scanMsg");if(m)m.textContent="The camera isn't available ("+(err.name==="NotAllowedError"?"permission was refused":(err.message||"blocked"))+"). Type their code below instead.";}
 }
 /* ===================== Live Wall ===================== */
-const LIVE_URLS={};let LIVE=null;
+const LIVE_URLS={};let LIVE=null;let LW_CFG={competition:false,top_n:3};
+const lwCompLabel=()=>LW_CFG.competition?`Competition: Top ${LW_CFG.top_n}`:"Competition: Off";
 const LW_TIMERS=()=>{try{return localStorage.getItem("lwTimers")==="1";}catch(x){return false;}};
 const LIVE_EMOJI=["😂","❤️","🔥","👏","🎄"];
 const STICKERS=["😂","🤪","😎","🥳","🎄","🎅","🔥","❤️","👑","⭐","🎉","🍗"];
@@ -565,17 +576,18 @@ async function vLiveScreen(id){
   const e=dt.ev;if(!canManage(e))e.cohost=await api.amCohost(id);
   if(!canCheckin(e))return `<div class="empty">Only the host or a co-host can open the Live Wall screen.</div>`;
   const url=location.origin+location.pathname+"#post-"+e.id;
+  const cfg=await api.liveConfig(e.id);LW_CFG={ev:e.id,competition:!!cfg.competition,top_n:cfg.top_n===1?1:3};
   setTimeout(()=>startLive(e.id),30);
-  return `<div class="lw" id="lw"><div class="lw-stage" id="lwStage"><div class="lw-empty" id="lwEmpty"><b>📸 The Live Wall is ready</b><span>Scan the code and post the funniest photo of the night!</span></div><img id="lwImg" alt="" draggable="false" hidden><div class="lw-by" id="lwBy"></div><div class="lw-floats" id="lwFloats" aria-hidden="true"></div></div>
+  return `<div class="lw" id="lw"><div class="lw-stage" id="lwStage"><div class="lw-empty" id="lwEmpty"><b>📸 The Live Wall is ready</b><span>Scan the code and post the funniest photo of the night!</span></div><img id="lwImg" alt="" draggable="false" hidden><div class="lw-by" id="lwBy"></div><div class="lw-floats" id="lwFloats" aria-hidden="true"></div><div class="lw-win" id="lwWin" hidden></div></div>
   <aside class="lw-side"><div class="lw-logo">Revel<span>Up</span> Live</div><div class="lw-title">${esc(e.title)}</div><div class="lw-qr">${qrSvg(url)}</div><div class="lw-cta">Scan to post a funny photo 📸</div><div class="lw-note">Photos disappear after a few minutes</div><div class="lw-count" id="lwCount"></div><div class="lw-strip" id="lwStrip"></div>
-  <div class="lw-tools"><button class="btn small" data-act="lw-full">Full screen</button><button class="btn small" data-act="lw-timers" id="lwTimersBtn">${LW_TIMERS()?"Hide timers":"Show timers"}</button><a class="btn small ghost" href="#event-${e.id}">Exit</a></div></aside></div>`;
+  <div class="lw-tools"><button class="btn small" data-act="lw-full">Full screen</button><button class="btn small" data-act="lw-comp" id="lwCompBtn">${lwCompLabel()}</button><button class="btn small" data-act="lw-reveal" id="lwRevealBtn"${LW_CFG.competition?"":" hidden"}>Reveal winners 🏆</button><button class="btn small" data-act="lw-timers" id="lwTimersBtn">${LW_TIMERS()?"Hide timers":"Show timers"}</button><a class="btn small ghost" href="#event-${e.id}">Exit</a></div></aside></div>`;
 }
 function startLive(ev){
   stopLive();if(route()!=="live-"+ev)return;document.body.classList.add("live-mode");
   LIVE={ev,posts:[],idx:0,shown:null,since:new Date(Date.now()-5000).toISOString(),seen:new Set()};
   const show=()=>{if(!LIVE)return;const img=document.getElementById("lwImg"),by=document.getElementById("lwBy"),empty=document.getElementById("lwEmpty");if(!img)return stopLive();
     const ps=LIVE.posts;if(!ps.length){img.hidden=true;by.textContent="";empty.hidden=false;LIVE.shown=null;return;}
-    empty.hidden=true;if(LIVE.idx>=ps.length)LIVE.idx=0;const p=ps[LIVE.idx];if(LIVE.shown!==p.id){img.classList.remove("in");img.src=p.url;img.hidden=false;void img.offsetWidth;img.classList.add("in");LIVE.shown=p.id;}
+    empty.hidden=true;if(LIVE.idx>=ps.length)LIVE.idx=0;const p=ps[LIVE.idx];if(LIVE.shown!==p.id){api.liveShowing(LIVE.ev,p.id).catch(()=>{});img.classList.remove("in");img.src=p.url;img.hidden=false;void img.offsetWidth;img.classList.add("in");LIVE.shown=p.id;}
     by.textContent=p.show&&p.name?`📸 ${p.name}`:"";};
   const strip=()=>{const el=document.getElementById("lwStrip"),c=document.getElementById("lwCount");if(!el)return;const now=Date.now();
     c.textContent=LIVE.posts.length?`${LIVE.posts.length} photo${LIVE.posts.length>1?"s":""} on the wall`:"";
@@ -608,7 +620,7 @@ async function vPost(id){
   <label class="f">Caption (optional)<input id="lpCap" maxlength="60" placeholder="e.g. When the chicken is finally ready 🍗"></label>
   <label class="lp-check"><input type="checkbox" id="lpShowName"> Show my name on the screen</label>
   <div class="row"><button class="btn primary" data-act="lp-post" id="lpPostBtn">Post to the screen</button><button class="btn ghost" data-act="lp-reset">Start again</button></div></section>
-  <section class="panel"><h3>React on the screen</h3><div class="lp-react">${LIVE_EMOJI.map(x=>`<button data-act="lp-react" data-e="${x}" data-id="${e.id}" aria-label="React ${x}">${x}</button>`).join("")}</div></section>`;
+  <section class="panel">${(await api.liveConfig(e.id)).competition?`<h3>🏆 Vote for the photo on the screen</h3><p class="muted small">It's a competition! Tap a reaction while your favourite photo is on the big screen. The funniest photos win.</p>`:`<h3>React on the screen</h3>`}<div class="lp-react">${LIVE_EMOJI.map(x=>`<button data-act="lp-react" data-e="${x}" data-id="${e.id}" aria-label="React ${x}">${x}</button>`).join("")}</div></section>`;
   if(canCheckin(e)){const ps=await api.liveFeed(e.id);h+=`<section class="panel"><div class="row between"><h3>On the screen now (${ps.length})</h3><a class="btn small" href="#live-${e.id}">Open the screen</a></div>${ps.length?`<div class="lp-mod">${ps.map(p=>`<div><img src="${esc(p.url)}" alt="" draggable="false"><span class="small">${esc(p.name||"")}</span><button class="btn small ghost" data-act="lp-remove" data-id="${p.id}">Remove</button></div>`).join("")}</div>`:`<p class="muted small">Nothing on the wall right now.</p>`}<p class="muted small">Only you and your co-hosts see this list.</p></section>`;}
   ED={ev:e.id,title:e.title,img:null,frame:"none",stickers:[],drag:null};
   return h;
@@ -913,6 +925,12 @@ document.addEventListener("click",e=>{
   else if(a==="ics"){const e0=S.detail&&S.detail.ev;if(e0)icsDownload(e0);}
   else if(a==="owner-refresh"){render();}
   else if(a==="lw-full"){const el=document.getElementById("lw");try{(document.fullscreenElement?document.exitFullscreen():el.requestFullscreen()).catch(()=>{});}catch(x){}}
+  else if(a==="lw-comp"){const next=!LW_CFG.competition?[true,1]:LW_CFG.top_n===1?[true,3]:[false,3];run(async()=>{await api.liveConfigSet(LW_CFG.ev,next[0],next[1]);LW_CFG.competition=next[0];LW_CFG.top_n=next[1];b.textContent=lwCompLabel();document.getElementById("lwRevealBtn").hidden=!LW_CFG.competition;},next[0]?`Competition on: the top ${next[1]===1?"photo":"3 photos"} will be kept for the reveal.`:"Competition off: plain showcase.");}
+  else if(a==="lw-reveal"){run(async()=>{const ws=await api.liveWinners(LW_CFG.ev);const box=document.getElementById("lwWin");const medals=["🥇","🥈","🥉"];
+      box.innerHTML=`<div class="lw-win-in"><h2>🏆 ${ws.length>1?"And the winners are…":"And the winner is…"}</h2>${ws.length?`<div class="lw-win-row">${ws.map((w,i)=>`<figure class="lw-w lw-w${i}"><span class="lw-medal">${medals[i]}</span><img src="${esc(w.url)}" alt="" draggable="false"><figcaption>${w.name?esc(w.name)+" · ":""}${w.score} reaction${w.score===1?"":"s"}</figcaption></figure>`).join("")}</div>`:`<p>No votes yet. Keep reacting! 😂</p>`}<div class="row"><button class="btn small" data-act="lw-win-close">Close</button><button class="btn small" data-act="lw-end">End competition and delete photos</button></div></div>`;
+      box.hidden=false;});}
+  else if(a==="lw-win-close"){document.getElementById("lwWin").hidden=true;}
+  else if(a==="lw-end"){if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to end";return;}run(async()=>{await api.liveEnd(LW_CFG.ev);LW_CFG.competition=false;document.getElementById("lwWin").hidden=true;const cb=document.getElementById("lwCompBtn");if(cb)cb.textContent=lwCompLabel();document.getElementById("lwRevealBtn").hidden=true;},"Competition ended. Kept photos are being deleted.");}
   else if(a==="lw-timers"){try{localStorage.setItem("lwTimers",LW_TIMERS()?"0":"1");}catch(x){}b.textContent=LW_TIMERS()?"Hide timers":"Show timers";}
   else if(a==="lp-camera"){document.getElementById("lpCam").click();}
   else if(a==="lp-gallery"){document.getElementById("lpGal").click();}

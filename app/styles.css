@@ -363,3 +363,16 @@ body.live-mode main.wrap{max-width:none;padding:0;margin:0}
 .lp-check{display:flex;gap:8px;align-items:center;margin:10px 0;font-size:15px}
 .lp-check input{width:20px;height:20px}
 .rep-media{max-width:260px;margin:8px 0}
+/* Live Wall competition reveal */
+.lw-win{position:absolute;inset:0;background:rgba(10,10,10,.92);display:grid;place-items:center;z-index:5;animation:lwIn .5s ease}
+.lw-win[hidden]{display:none!important}
+.lw-win-in{display:flex;flex-direction:column;align-items:center;gap:18px;padding:24px;text-align:center}
+.lw-win-in h2{font:800 clamp(28px,4vw,56px) Poppins,Inter,sans-serif;margin:0}
+.lw-win-row{display:flex;gap:24px;align-items:flex-end;justify-content:center;flex-wrap:wrap}
+.lw-w{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;position:relative}
+.lw-w img{max-height:46vh;max-width:28vw;border-radius:12px;box-shadow:0 16px 50px rgba(0,0,0,.6);pointer-events:none}
+.lw-w0 img{max-height:56vh;max-width:36vw;border:4px solid #FFD23F}
+.lw-medal{font-size:56px;position:absolute;top:-30px;left:-20px}
+.lw-w figcaption{font:700 18px Inter,sans-serif;color:#ddd}
+.lw-win-in .btn{background:#222;color:#fff;border-color:#333}
+.lw-tools{flex-wrap:wrap;justify-content:center}
